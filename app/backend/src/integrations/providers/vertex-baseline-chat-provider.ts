@@ -229,7 +229,7 @@ export function createBaselineChatModelFromEnv(
 ): { model: BaselineChatModel; modelId: string } | null {
 	const wantVertex =
 		mode === "vertex" || (mode === "auto" && settings.VERTEX_AI_ENABLED);
-	if (!wantVertex || mode === "synthetic") return null;
+	if (!wantVertex) return null;
 
 	if (
 		!settings.VERTEX_AI_ENABLED ||

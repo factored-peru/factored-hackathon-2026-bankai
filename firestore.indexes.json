@@ -8,6 +8,14 @@
         { "fieldPath": "ownerUserId", "order": "ASCENDING" },
         { "fieldPath": "trace.updatedAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "conversation_realtime_events",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

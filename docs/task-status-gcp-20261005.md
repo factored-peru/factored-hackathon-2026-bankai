@@ -53,9 +53,18 @@ antes de tratar P0-23 como “sin progreso”.
 | Ingesta ADR 0020 / raw incompleto | `raw` sólo `branches` + `complaints`; Eventarc/Cloud Tasks/STS/Scheduler no habilitados | P0-41–43, P0-49 |
 | Guardrails no verificables | Model Armor API habilitada; la identidad de comprobación no listó templates | P0-25, P0-29, P0-34 |
 | Telemetría requiere reconciliación | `TELEMETRY_CORRELATOR_KEY` plana en Cloud Run; OTEL/Langfuse off | P0-33, P0-36 |
-| Frontend pendiente | Sin App Hosting ni frontend desplegado | P0-16–20, P0-38 |
+| Frontend pendiente | Sin App Hosting ni frontend desplegado; `app/frontend/` sin `package.json`/`apphosting.yaml`; `frontend/atiende` es `.next` sin fuente | P0-16–20, P0-38 |
 | graph-diff informativo | Gate vs `kdd-20261004-fullpop` falló `holdout_stable` (cur vs hackathon); publish sin `--require-diff-pass` | Observabilidad; no bloquea DoD Fase 4 |
-| Seed execute no corrido en esta rama | Dry-run CI listo; `--execute` sólo workflow_dispatch autorizado | P0-22 RBAC overlay en staging hasta execute |
+| Seed RBAC en Firestore | ADC 2026-10-05: 2 profiles + 1 binding activos (`demo-bankai`); dry-run local OK | Overlay P0-22 listo; cierre Auth sigue esperando Firebase ID token E2E |
+
+## Verificación Firestore + App Hosting (2026-10-05, post approve-bridge)
+
+| Chequeo | Resultado |
+| --- | --- |
+| Firestore `(default)` us-central1 | Native; ADC lectura OK |
+| Seed RBAC | `user_profiles` ×2 + `customer_identity_bindings` ×1 activos |
+| `conversation_snapshots` | Colección legible; índice compuesto `READY` |
+| App Hosting / `app/frontend` scaffold | **Ausente** (ADR 0021; handoff Harumi) |
 
 ## Vivo vs DoD abierto
 

@@ -129,8 +129,13 @@ describe("buildMissingParametersQuestion", () => {
 			missing: ["product_id", "from_date", "to_date"],
 			products,
 		});
-		expect(question).toContain("el producto (su código) y el periodo");
-		expect(question).toContain("• PRD-1 (Tarjeta Crédito, COP)");
+		expect(question).toContain(
+			"el producto que deseas revisar y el período que deseas consultar",
+		);
+		expect(question).toContain(
+			"• Producto terminado en RD-1 (Tarjeta Crédito, COP)",
+		);
+		expect(question).not.toContain("PRD-1");
 	});
 
 	test("asks only for the period when the product is known", () => {
@@ -138,7 +143,7 @@ describe("buildMissingParametersQuestion", () => {
 			missing: ["from_date"],
 			products,
 		});
-		expect(question).toContain("el periodo");
+		expect(question).toContain("el período que deseas consultar");
 		expect(question).not.toContain("producto");
 		expect(question).not.toContain("PRD-1");
 	});
@@ -148,7 +153,9 @@ describe("buildMissingParametersQuestion", () => {
 			missing: ["product_id"],
 			products: [],
 		});
-		expect(question).toBe("Para consultarlo necesito el producto (su código).");
+		expect(question).toBe(
+			"Para continuar, selecciona el producto que deseas revisar.",
+		);
 	});
 
 	test("returns null for parameters it does not know how to ask for", () => {

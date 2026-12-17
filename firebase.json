@@ -4,5 +4,31 @@
     "location": "us-central1",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
-  }
+  },
+  "apphosting": [
+    {
+      "backendId": "bankai-frontend",
+      "rootDir": "app/frontend",
+      "alwaysDeployFromSource": true,
+      "ignore": [
+        "node_modules/**",
+        ".git/**",
+        ".next/**",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "frontend/atiende/**",
+        "app/backend/**",
+        "data-ingestion-and-processing/**",
+        "deploy/**",
+        "docs/**",
+        ".cursor/**",
+        ".github/**",
+        "agent-transcripts/**",
+        "**/.venv/**",
+        "**/.local/**",
+        "**/node_modules/**",
+        "**/.next/**"
+      ]
+    }
+  ]
 }

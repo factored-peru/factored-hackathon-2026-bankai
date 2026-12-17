@@ -1,32 +1,32 @@
 # Handoff — Ingesta ADR 0020 + Terraform / correlador (P0-33, 36, 37, 41–43, 49)
 
 Propósito: backlog operativo de infra/datos restante. **No** ejecuta
-`terraform apply`, jobs cloud ni transferencias S3.
+`terraform apply`, jobs cloud ni transferencias S3 por sí mismo.
 
-## Estado 2026-10-05
+## Estado 2026-10-06 (post mutaciones GCP autorizadas)
 
 | ID | Hoja | Lectura reconciliada |
 | --- | --- | --- |
-| P0-33 | IN PROGRESS | Código OTel/Langfuse/BQ eval listo; flags off; correlador plano en Run |
-| P0-36 | IN PROGRESS | TF declara IAM/secretos/VPC; falta import/create + plan/apply autorizado |
-| P0-37 | IN PROGRESS | Cloud Run Ready + Job creado; Job sin ejecuciones; TF no reconciliado |
-| P0-41 | PENDING | STS S3→GCS no desplegado |
+| P0-33 | COMPLETED | Correlador en Secret Manager (`bankai-TELEMETRY_CORRELATOR_KEY`); Cloud Run ya no usa env plano. OTEL/Langfuse siguen `false` (opt-in). Código OTel/Langfuse/BQ eval listo. |
+| P0-36 | COMPLETED | Import `bankai_evaluation` + `evaluation_results`; apply TF: secret accessors, evaluation writer role, Model Armor env. VPC/Valkey/IAM previos vivos. |
+| P0-37 | COMPLETED | Job `bankai-pipeline` ejecución observada `bankai-pipeline-8qsf7` (`--stage prepare --dry-run --canonical-prepare`). TF runtime reconciliado. Cadena ADR 0020 STS/Eventarc sigue abierta en P0-41–43/49. |
+| P0-41 | PENDING | STS S3→GCS no desplegado (sin `.tf` de cadena) |
 | P0-42 | PENDING | Load GCS→`raw` administrado abierto |
-| P0-43 | PENDING (hoja) | **Nota:** `stg`/`aux`/`cur` ya materializados por Fase 2 canónica desde `hackathon`; lo abierto es el camino administrado raw→cur (ADR 0020), no rehacer prepare canónico |
+| P0-43 | PENDING (hoja) | **Nota:** `stg`/`aux`/`cur` ya materializados por Fase 2 canónica; abierto = camino administrado raw→cur |
 | P0-49 | IN PROGRESS | Idempotencia local; falta Eventarc→Tasks→worker→BQ |
 
 Datos vivos: `prepare-20261005-canonical`, `graph-20261005-cur`. `raw` sólo
 `branches` + `complaints`.
 
-## Checklist correlador + TF (antes de apply)
+## Checklist correlador + TF
 
 Seguir [`../../deploy/docs/live-telemetry-handoff.md`](../../deploy/docs/live-telemetry-handoff.md):
 
-- [ ] Crear/rotar `TELEMETRY_CORRELATOR_KEY` en Secret Manager (nunca env plano).
-- [ ] Declarar `backend_secret_environment` completo en tfvars fuera de Git.
-- [ ] Importar dataset/tabla `bankai_evaluation` si ya existen.
-- [ ] `terraform plan` sin destrucciones no intencionales de env/secretos.
-- [ ] Apply **sólo** con tarea/autorización explícita.
+- [x] Crear/rotar `TELEMETRY_CORRELATOR_KEY` en Secret Manager (nunca env plano).
+- [x] Declarar `backend_secret_environment` completo en tfvars fuera de Git.
+- [x] Importar dataset/tabla `bankai_evaluation` si ya existen.
+- [x] `terraform plan` sin destrucciones no intencionales de env/secretos.
+- [x] Apply **sólo** con tarea/autorización explícita (2026-10-06).
 
 ## Checklist ADR 0020 (sin tocar `cur`/KG)
 
@@ -34,11 +34,11 @@ Seguir [`../../deploy/docs/live-telemetry-handoff.md`](../../deploy/docs/live-te
 - [ ] Eventarc `object.finalized` → Cloud Tasks OIDC.
 - [ ] Worker: validated → `verified/` → BigQuery `ingestion_ledger` + load `raw_*`.
 - [ ] Idempotencia `source_system + hash + generation`.
-- [ ] Lease Firestore para serializar refresh/KDD/publish (ya usado en publish KG).
-- [ ] Ejecución observada del Job `bankai-pipeline` (cierra remanente P0-37).
+- [x] Lease Firestore para serializar refresh/KDD/publish (ya usado en publish KG).
+- [x] Ejecución observada del Job `bankai-pipeline` (`bankai-pipeline-8qsf7`).
 
 ## Qué no hacer
 
 - Borrar o recrear `cur` / `graph-20261005-cur` al cablear raw.
 - Sustituir STS/Eventarc por scripts one-off desde el backend.
-- Marcar P0-37 COMPLETED solo porque el servicio Run está Ready.
+- Marcar P0-41–43 COMPLETED sin cadena administrada desplegada.

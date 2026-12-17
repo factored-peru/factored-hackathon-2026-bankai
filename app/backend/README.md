@@ -51,10 +51,10 @@ Las decisiones compartidas viven en `../../docs/adr/` y la arquitectura en
 ## Alcance de disputas
 
 La vertical actual consulta evidencia de transacción, disputa y caso mediante
-contratos cerrados por tenant. Puede solicitar un **escalamiento mock**: un
-operador decide aprobarlo o rechazarlo y, si se aprueba, se emite un receipt
-verificado con efecto `none`. No existe endpoint ni herramienta para presentar,
-cancelar o modificar una disputa bancaria real.
+contratos cerrados por tenant. Puede solicitar revisión humana: un operador
+decide aprobar o rechazar el escalamiento y la decisión queda trazada. Esa
+aprobación no ejecuta operaciones financieras ni presenta, cancela o modifica
+una disputa bancaria real.
 
 ## Guía de invocación
 
@@ -83,6 +83,7 @@ bun run check
 | Evaluación de goldens    | `bun run eval:run`                                 | Calcula la matriz determinista (48 core + 5 extensiones KG C1–C5) e imprime un resumen sin contenido; no envía nada ni toca la red. Gate de PR vía `bun run eval:gate` (contrato de conteos/IDs; scores siguen informational). |
 | Gate de matriz P0        | `bun run eval:gate`                                | Falla sólo si se rompe el contrato 48+5/53 o faltan `kg-case-c1`…`c5`; no bloquea por `failedCount` informativo (ADR 0015). |
 | A/B baseline vs controlled | `bun run eval:compare -- --phase all [--judge auto\|jev\|synthetic] [--baseline auto\|vertex\|synthetic]` | Compara pipelines offline; baseline Vertex si `VERTEX_AI_ENABLED`; JEV-as-judge opcional; JSONL en `.local/eval-ab/` (sin BD). Ver `docs/eval-ab-local.md`. |
+| Exportar corpus A/B | `bun run eval:export-prompts` | Genera `docs/ab-evaluation-prompts.xlsx` con los 128 prompts sintéticos y sus expectativas. No invoca modelos, BigQuery, JEV ni telemetría. |
 | Chat de prueba           | `bun run chat:try -- --message "hola"`             | Cliente de consola del WebSocket de un backend ya levantado (local, Docker o desplegado con `--allow-remote`). No inicia nada; el backend al que apunta puede llamar a la nube. |
 | Evaluación con emisión   | `bun run eval:run -- --emit`                       | Además envía un span por fixture a Langfuse Cloud US y cada resultado a BigQuery, según lo configurado. Sale con código 1 si un canal falla o no hay ninguno configurado. Alcanza la nube: requiere autorización explícita y credenciales fuera de Git. No forma parte del gate de PR. |
 | Seed identidad demo      | `bun run seed:firestore-demo-identity`             | Dry-run del plan `user_profiles` + bindings (sin GCP). `--execute` escribe Firestore y exige autorización; ver `docs/firestore-collections.md`. |
@@ -127,8 +128,8 @@ y con `SERVICE_TOKEN` en tu entorno:
    `pending_approval` y un mensaje ambiguo en `awaiting_clarification`.
    Cuando una consulta necesita datos que faltan (por ejemplo "mis últimos
    movimientos"), el agente nombra lo que falta (producto y periodo) y lista tus
-   productos con su código; tu siguiente mensaje del mismo hilo es la respuesta y
-   retoma la consulta (por ejemplo `PRD-… del 2026-09-01 al 2026-09-30`). Un
+   productos disponibles de forma enmascarada y solicita el período; el siguiente
+   mensaje del mismo hilo aporta el contexto y retoma la consulta. Un
    saludo o una duda general la responde Vertex AI con el filtro de privacidad y
    el guardrail finales; los datos recuperados nunca se envían al modelo. La
    consulta pendiente vive en Memorystore for Valkey, cifrada y con la clave
@@ -138,10 +139,31 @@ y con `SERVICE_TOKEN` en tu entorno:
    elección: datos del cliente, soporte general, pedir una persona, fuera de
    dominio o poco claro), así que no hacen falta palabras clave. Con baja
    confianza el agente aclara en vez de adivinar. Si el JEV no responde o
-   contesta algo inválido, ese turno lo decide la heurística por palabras clave.
-   La opción de relaciones agregadas (KG) no se ofrece mientras el KG no esté
-   configurado (`GCS_GRAPH_BUCKET`), para no enviar preguntas a una rama sin
-   respuesta.
+   contesta algo inválido, el turno falla cerrado y no se recuperan datos ni se
+   usa una heurística por palabras clave.
+   La opción de relaciones agregadas (KG) en el JEV primario se llama
+   `relationships` (no `relations` / `aggregate_relations`) y **no** se ofrece
+   mientras el KG no esté configurado (`GCS_GRAPH_BUCKET` / runtime KG), para no
+   enviar preguntas a una rama sin respuesta. Frases típicas que deben
+   enrutar a KG-RAG (con KG disponible): "qué se asocia a demoras de SLA en
+   reclamos", "qué factores se relacionan con duración larga del caso", "hay
+   señales agregadas de fraude", "cómo se relacionan mis comercios", "explora
+   asociaciones de riesgo fraudulento". El ledger propio ("mis movimientos",
+   saldo, productos) sigue en `customer_data` → Structured.
+
+Antes de `up`, valida el overlay (placeholders del shell; ADC montado):
+
+```bash
+# desde deploy/local/, con las variables del punto 3 definidas
+docker compose -f backend-compose.yml -f chat-compose.yml \
+  -f control-plane-compose.yml config >/dev/null
+```
+
+Aislá el `.env` local: `SESSION_STORE_ENABLED=true` exige `KV_URL` (p. ej.
+`redis://127.0.0.1:6379` con Valkey del compose); en HTTP local usá
+`SESSION_COOKIE_NAME=bankai_session` (no `__Host-*`). El bridge HITL
+(`pending_approval` → `POST /v1/approvals/.../decisions`) está cubierto por
+`tests/control-plane-server.test.ts` (“backoffice can approve/reject”).
 
 Con la telemetría activa, cada turno del baseline emite un span `evaluation`
 (`bankai.pipeline=baseline`, latencia, llamadas al modelo, intentos de
@@ -233,6 +255,19 @@ Los datos de prueba en memoria son deliberadamente sintéticos:
 | `GET /v1/dispute-cases/{caseId}`                 | `demo-case-1`                                                       |
 | `POST /v1/dispute-cases/demo-case-1/escalations` | `{ "reasonCode": "transaction_declined" }` como cliente.            |
 | `POST /v1/approvals/{approvalId}/decisions`      | `{ "decision": "approved" }` tras iniciar como `demo-backoffice-1`. |
+
+Aprobar HITL del chat (control plane): el `approvalId` sale del evento WS
+`hitl.created` / `backoffice.alert` (no del store de dispute-cases). Orden:
+
+1. Cliente `demo-customer-1` + WS → `chat.send` hasta `run.state=pending_approval`.
+2. Operador `demo-backoffice-1` (cookie distinta) →
+   `POST /v1/approvals/{approvalId}/decisions` con `{ "decision": "approved" }`
+   o `"rejected"`.
+3. El hilo retoma; el cliente recibe `run.state` `completed` o `denied`.
+
+Para una sesión de control plane el `approvalId` debe pertenecer al workflow
+durable del tenant; un identificador inexistente o ya decidido se rechaza. La
+decisión no cae a otro flujo ni ejecuta un efecto bancario.
 
 Para enviar una conversación, envía por WebSocket un evento `chat.send` con un
 `clientMessageId`, texto y opcionalmente `attachmentIds`; el servidor emite

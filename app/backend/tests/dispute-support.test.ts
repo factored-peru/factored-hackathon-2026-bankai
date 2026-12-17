@@ -148,4 +148,52 @@ describe("DisputeSupportService", () => {
 			),
 		).toEqual({ status: "forbidden", reasonCode: "capability_missing" });
 	});
+
+	test("demo-bankai customer session can read synthetic pack owned by demo-customer-1", async () => {
+		const store = new InMemoryDisputeSupportStore({
+			transactions: [
+				{
+					transactionId: "demo-transaction-1",
+					tenantId: "demo-bankai",
+					ownerUserId: "demo-customer-1",
+					status: "declined",
+					amountBucket: "medium",
+					currency: "PEN",
+					provenance: "synthetic_local_fixture",
+					version: "dispute-demo-v1",
+				},
+			],
+			disputes: [],
+			cases: [],
+		});
+		const service = new DisputeSupportService(
+			store,
+			new InMemoryDisputeEventSink(),
+		);
+		const firebaseClient: SessionContext = {
+			...client,
+			userId: "firebase-uid-cliente-demo",
+			tenantId: "demo-bankai",
+			roles: ["customer"],
+			capabilities: ["dispute.transaction.read"],
+		};
+		expect(
+			await service.transaction(firebaseClient, "demo-transaction-1"),
+		).toMatchObject({ status: "ok" });
+		expect(
+			await service.transaction(
+				{ ...firebaseClient, tenantId: "other-tenant" },
+				"demo-transaction-1",
+			),
+		).toEqual({
+			status: "forbidden",
+			reasonCode: "transaction_not_authorized",
+		});
+		expect(
+			await service.transaction(
+				{ ...firebaseClient, roles: ["customer"], tenantId: "tenant-a" },
+				"txn-missing",
+			),
+		).toEqual({ status: "not_found", reasonCode: "transaction_not_found" });
+	});
 });

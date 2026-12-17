@@ -7,7 +7,11 @@ import type {
 	TransactionEvidence,
 	VerifiedAction,
 } from "../../domain/disputes/contracts.js";
+import { DEMO_DISPUTE_TENANT_ID } from "../../domain/disputes/demo-fixtures.js";
 import type { SessionContext } from "../../domain/session.js";
+
+/** Synthetic pack owner; Firebase client UIDs differ but share this demo tenant. */
+const DEMO_FIXTURE_OWNER_USER_ID = "demo-customer-1";
 
 export interface DisputeSupportStore {
 	getTransaction(transactionId: string): Promise<TransactionEvidence | null>;
@@ -174,11 +178,20 @@ export class DisputeSupportService {
 		session: SessionContext,
 		value: { tenantId: string; ownerUserId: string },
 	): boolean {
+		if (value.tenantId !== session.tenantId) return false;
+		if (
+			session.roles.includes("operator") ||
+			session.roles.includes("backoffice")
+		) {
+			return true;
+		}
+		if (value.ownerUserId === session.userId) return true;
+		// Demo pack ownership: Firebase client sessions use a real UID while
+		// synthetic fixtures remain owned by demo-customer-1 in demo-bankai.
 		return (
-			value.tenantId === session.tenantId &&
-			(session.roles.includes("operator") ||
-				session.roles.includes("backoffice") ||
-				value.ownerUserId === session.userId)
+			value.tenantId === DEMO_DISPUTE_TENANT_ID &&
+			value.ownerUserId === DEMO_FIXTURE_OWNER_USER_ID &&
+			session.roles.includes("customer")
 		);
 	}
 }

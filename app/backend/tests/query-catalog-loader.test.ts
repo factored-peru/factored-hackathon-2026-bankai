@@ -316,3 +316,27 @@ describe("example catalog file", () => {
 		expect(result).toMatchObject({ status: "ready" });
 	});
 });
+
+describe("staging catalog file", () => {
+	test("passes the loader with expanded query coverage", async () => {
+		const source = new FileQueryCatalogSource(
+			resolve(import.meta.dir, "../config/structured-catalog.json"),
+		);
+		const result = loadQueryCatalog(await source.read(), options);
+
+		expect(result).toMatchObject({ status: "ready" });
+		if (result.status !== "ready") return;
+		expect(result.catalog.entries.map((entry) => entry.queryId).sort()).toEqual(
+			[
+				"complaint_status",
+				"customer_products",
+				"customer_profile",
+				"product_status",
+				"recent_complaints",
+				"recent_interactions",
+				"recent_transactions",
+				"transaction_by_id",
+			],
+		);
+	});
+});

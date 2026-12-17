@@ -3,6 +3,7 @@ import type {
 	CreateSessionInput,
 	SessionContext,
 	SessionStore,
+	SupportedLocale,
 } from "../../domain/session.js";
 import type { KeyValueStore } from "./key-value-store.js";
 
@@ -32,6 +33,7 @@ function toStoredSession(session: SessionContext): Record<string, string> {
 		last_seen_at: session.lastSeenAt,
 		expires_at: session.expiresAt,
 		revoked_at: session.revokedAt ?? "",
+		preferred_locale: session.preferredLocale ?? "es-PE",
 	};
 }
 
@@ -64,6 +66,7 @@ function fromStoredSession(
 		const scopes = parseStringArray(stored.scopes);
 		const roles = parseStringArray(stored.roles);
 		const capabilities = parseStringArray(stored.capabilities);
+		const preferredLocale = stored.preferred_locale ?? "es-PE";
 		if (
 			userId === undefined ||
 			tenantId === undefined ||
@@ -74,6 +77,7 @@ function fromStoredSession(
 			scopes === null ||
 			roles === null ||
 			capabilities === null
+			|| (preferredLocale !== "es-PE" && preferredLocale !== "pt-BR")
 		) {
 			return null;
 		}
@@ -95,6 +99,7 @@ function fromStoredSession(
 			lastSeenAt,
 			expiresAt,
 			revokedAt: revokedAt.length > 0 ? revokedAt : null,
+			preferredLocale,
 		};
 	} catch {
 		return null;
@@ -153,6 +158,7 @@ export class KvSessionStore implements SessionStore {
 				now.getTime() + this.options.ttlSeconds * 1000,
 			).toISOString(),
 			revokedAt: null,
+			preferredLocale: input.preferredLocale ?? "es-PE",
 		};
 
 		const key = this.key(session.sessionId);
@@ -173,6 +179,9 @@ export class KvSessionStore implements SessionStore {
 			scopes: current.scopes,
 			roles: current.roles,
 			capabilities: current.capabilities,
+			...(current.preferredLocale === undefined
+				? {}
+				: { preferredLocale: current.preferredLocale }),
 		});
 		await this.store.hashSet(this.key(next.sessionId), {
 			session_version: String(current.sessionVersion + 1),
@@ -183,6 +192,18 @@ export class KvSessionStore implements SessionStore {
 
 	async revoke(sessionId: string, _reason: string): Promise<void> {
 		await this.store.delete(this.key(sessionId));
+	}
+
+	async updateLocale(
+		sessionId: string,
+		preferredLocale: SupportedLocale,
+	): Promise<SessionContext | null> {
+		const current = await this.get(sessionId);
+		if (!current) return null;
+		await this.store.hashSet(this.key(sessionId), {
+			preferred_locale: preferredLocale,
+		});
+		return { ...current, preferredLocale };
 	}
 
 	private key(sessionId: string): string {

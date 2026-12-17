@@ -12,6 +12,7 @@
 		"eval:run": "bun scripts/evaluate-goldens.ts",
 		"eval:gate": "bun scripts/assert-eval-matrix-gate.ts",
 		"eval:compare": "bun scripts/eval-compare.ts",
+		"eval:export-prompts": "bun scripts/export-ab-prompts.ts",
 		"chat:try": "bun scripts/chat-try.ts",
 		"format": "biome format --write .",
 		"agent:matrix": "bun scripts/agent-matrix.ts",
@@ -19,6 +20,7 @@
 		"catalog:dry-run": "bun scripts/structured-catalog-dry-run.ts",
 		"structured:try": "bun scripts/structured-rag-try.ts",
 		"seed:firestore-demo-identity": "bun scripts/seed-firestore-demo-identity.ts",
+		"seed:firebase-auth-demo-users": "bun scripts/seed-firebase-auth-demo-users.ts",
 		"spec:check": "bun run scripts/validate-openapi.ts",
 		"start": "bun src/index.ts",
 		"test": "bun test"
@@ -41,6 +43,7 @@
 		"@opentelemetry/sdk-trace-base": "^2.11.0",
 		"@scalar/fastify-api-reference": "^1.67.0",
 		"fastify": "^5.12.1",
+		"firebase-admin": "13",
 		"google-auth-library": "^11.1.0",
 		"redis": "^5.8.2",
 		"zod": "^4.4.3"
@@ -49,7 +52,8 @@
 		"@biomejs/biome": "^2.5.10",
 		"@types/bun": "^1.4.0",
 		"@types/ws": "^8.5.13",
-		"typescript": "^7.0.2"
+		"typescript": "^7.0.2",
+		"xlsx": "^0.18.5"
 	},
 	"engines": {
 		"bun": ">=1.4.0"

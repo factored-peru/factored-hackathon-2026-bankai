@@ -29,12 +29,13 @@ serializa prepare, KDD y publicación de `current.json`.
    capability.
 2. SessionManager restaura solo estado efímero autorizado desde Valkey.
 3. Normalización, privacidad y Model Armor protegen la entrada.
-4. El JEV primario elige `llm`, `database`, `relations` u `ood`; la policy
-   determinista decide aclaración, denegación o continuación.
+4. El JEV primario elige `llm`, `database`, `relationships` u `ood` (opción
+   TypeSafe `relationships`); la policy determinista decide aclaración,
+   denegación o continuación.
 5. `database` carga el catálogo Structured y pasa por su JEV especializado;
-   `relations` carga primero el catálogo KG y luego su JEV especializado. Una
-   ruta autorizada produce evidencia mediante BigQuery o GCS, nunca SQL ni
-   consultas de grafo libres.
+   `relationships` (hint `rag` → rama KG interna) carga primero el catálogo KG
+   y luego su JEV especializado. Una ruta autorizada produce evidencia mediante
+   BigQuery o GCS, nunca SQL ni consultas de grafo libres.
 6. El backend valida evidencia y respuesta, aplica controles de salida y
    persiste únicamente telemetría saneada.
 

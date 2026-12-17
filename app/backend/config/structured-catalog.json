@@ -1,0 +1,579 @@
+{
+	"kind": "structured",
+	"version": "staging-2026-10-06",
+	"entries": [
+		{
+			"queryId": "customer_products",
+			"version": "v1",
+			"description": "Lists the products (cards and accounts) owned by the customer with their status and balance.",
+			"sql": "SELECT product_id, product_type, currency, current_balance, credit_limit, product_status, opening_date, expiration_date FROM `{project}.{dataset}.products` WHERE customer_id = @customer_id ORDER BY opening_date DESC LIMIT 50",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				}
+			],
+			"columns": [
+				{
+					"name": "product_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "product_type",
+					"type": "string",
+					"classification": "financial"
+				},
+				{ "name": "currency", "type": "string", "classification": "financial" },
+				{
+					"name": "current_balance",
+					"type": "float64",
+					"classification": "financial"
+				},
+				{
+					"name": "credit_limit",
+					"type": "float64",
+					"classification": "financial"
+				},
+				{
+					"name": "product_status",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "opening_date",
+					"type": "date",
+					"classification": "financial"
+				},
+				{
+					"name": "expiration_date",
+					"type": "date",
+					"classification": "financial"
+				}
+			],
+			"relations": [{ "column": "product_id", "references": "products" }],
+			"allowedRoles": ["customer"],
+			"maxRows": 50,
+			"maximumBytesBilled": 100000000
+		},
+		{
+			"queryId": "product_status",
+			"version": "v1",
+			"description": "Status, balance and limits of one product owned by the customer.",
+			"sql": "SELECT product_id, product_type, currency, current_balance, credit_limit, product_status, days_past_due FROM `{project}.{dataset}.products` WHERE customer_id = @customer_id AND product_id = @product_id LIMIT 1",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				},
+				{
+					"name": "product_id",
+					"source": "caller",
+					"type": "string",
+					"required": true,
+					"maxLength": 64,
+					"format": "identifier"
+				}
+			],
+			"columns": [
+				{
+					"name": "product_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "product_type",
+					"type": "string",
+					"classification": "financial"
+				},
+				{ "name": "currency", "type": "string", "classification": "financial" },
+				{
+					"name": "current_balance",
+					"type": "float64",
+					"classification": "financial"
+				},
+				{
+					"name": "credit_limit",
+					"type": "float64",
+					"classification": "financial"
+				},
+				{
+					"name": "product_status",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "days_past_due",
+					"type": "float64",
+					"classification": "financial"
+				}
+			],
+			"relations": [{ "column": "product_id", "references": "products" }],
+			"allowedRoles": ["customer"],
+			"maxRows": 1,
+			"maximumBytesBilled": 100000000
+		},
+		{
+			"queryId": "recent_transactions",
+			"version": "v1",
+			"description": "Transactions of one product owned by the customer within a date range, newest first.",
+			"sql": "SELECT transaction_id, transaction_date, transaction_type, transaction_category, amount, currency, channel, merchant_name, merchant_category, transaction_status, response_code FROM `{project}.{dataset}.transactions` WHERE customer_id = @customer_id AND product_id = @product_id AND DATE(transaction_date) >= @from_date AND DATE(transaction_date) <= @to_date ORDER BY transaction_date DESC LIMIT 20",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				},
+				{
+					"name": "product_id",
+					"source": "caller",
+					"type": "string",
+					"required": true,
+					"maxLength": 64,
+					"format": "identifier"
+				},
+				{
+					"name": "from_date",
+					"source": "caller",
+					"type": "date",
+					"required": true
+				},
+				{
+					"name": "to_date",
+					"source": "caller",
+					"type": "date",
+					"required": true
+				}
+			],
+			"columns": [
+				{
+					"name": "transaction_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_date",
+					"type": "timestamp",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_type",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_category",
+					"type": "string",
+					"classification": "financial"
+				},
+				{ "name": "amount", "type": "float64", "classification": "financial" },
+				{ "name": "currency", "type": "string", "classification": "financial" },
+				{ "name": "channel", "type": "string", "classification": "financial" },
+				{
+					"name": "merchant_name",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "merchant_category",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_status",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "response_code",
+					"type": "int64",
+					"classification": "financial"
+				}
+			],
+			"relations": [
+				{ "column": "transaction_id", "references": "transactions" }
+			],
+			"allowedRoles": ["customer"],
+			"maxRows": 20,
+			"maximumBytesBilled": 1000000000
+		},
+		{
+			"queryId": "customer_profile",
+			"version": "v1",
+			"description": "Non-PII profile summary for the session customer: country, segment and account status.",
+			"sql": "SELECT customer_id, country, segment, customer_status, registration_branch_id FROM `{project}.{dataset}.customers` WHERE customer_id = @customer_id LIMIT 1",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				}
+			],
+			"columns": [
+				{
+					"name": "customer_id",
+					"type": "string",
+					"classification": "internal"
+				},
+				{ "name": "country", "type": "string", "classification": "internal" },
+				{ "name": "segment", "type": "string", "classification": "internal" },
+				{
+					"name": "customer_status",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "registration_branch_id",
+					"type": "string",
+					"classification": "internal"
+				}
+			],
+			"relations": [{ "column": "customer_id", "references": "customers" }],
+			"allowedRoles": ["customer"],
+			"maxRows": 1,
+			"maximumBytesBilled": 100000000
+		},
+		{
+			"queryId": "transaction_by_id",
+			"version": "v1",
+			"description": "One transaction owned by the customer, looked up by transaction_id.",
+			"sql": "SELECT transaction_id, transaction_date, product_id, transaction_type, transaction_category, amount, currency, channel, merchant_name, merchant_category, transaction_status, response_code FROM `{project}.{dataset}.transactions` WHERE customer_id = @customer_id AND transaction_id = @transaction_id LIMIT 1",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				},
+				{
+					"name": "transaction_id",
+					"source": "caller",
+					"type": "string",
+					"required": true,
+					"maxLength": 64,
+					"format": "identifier"
+				}
+			],
+			"columns": [
+				{
+					"name": "transaction_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_date",
+					"type": "timestamp",
+					"classification": "financial"
+				},
+				{
+					"name": "product_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_type",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_category",
+					"type": "string",
+					"classification": "financial"
+				},
+				{ "name": "amount", "type": "float64", "classification": "financial" },
+				{ "name": "currency", "type": "string", "classification": "financial" },
+				{ "name": "channel", "type": "string", "classification": "financial" },
+				{
+					"name": "merchant_name",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "merchant_category",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "transaction_status",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "response_code",
+					"type": "int64",
+					"classification": "financial"
+				}
+			],
+			"relations": [
+				{ "column": "transaction_id", "references": "transactions" }
+			],
+			"allowedRoles": ["customer"],
+			"maxRows": 1,
+			"maximumBytesBilled": 100000000
+		},
+		{
+			"queryId": "recent_complaints",
+			"version": "v1",
+			"description": "Complaint cases for the customer within a date range, newest first (structured fields only).",
+			"sql": "SELECT complaint_id, creation_date, case_type, category, subcategory, reception_channel, affected_product_id, claimed_amount, currency, priority, status, sla_breached, resolution_days FROM `{project}.{dataset}.complaints` WHERE customer_id = @customer_id AND DATE(creation_date) >= @from_date AND DATE(creation_date) <= @to_date ORDER BY creation_date DESC LIMIT 20",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				},
+				{
+					"name": "from_date",
+					"source": "caller",
+					"type": "date",
+					"required": true
+				},
+				{
+					"name": "to_date",
+					"source": "caller",
+					"type": "date",
+					"required": true
+				}
+			],
+			"columns": [
+				{
+					"name": "complaint_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "creation_date",
+					"type": "timestamp",
+					"classification": "financial"
+				},
+				{
+					"name": "case_type",
+					"type": "string",
+					"classification": "financial"
+				},
+				{ "name": "category", "type": "string", "classification": "financial" },
+				{
+					"name": "subcategory",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "reception_channel",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "affected_product_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "claimed_amount",
+					"type": "float64",
+					"classification": "financial"
+				},
+				{ "name": "currency", "type": "string", "classification": "financial" },
+				{ "name": "priority", "type": "string", "classification": "financial" },
+				{ "name": "status", "type": "string", "classification": "financial" },
+				{
+					"name": "sla_breached",
+					"type": "bool",
+					"classification": "financial"
+				},
+				{
+					"name": "resolution_days",
+					"type": "float64",
+					"classification": "financial"
+				}
+			],
+			"relations": [{ "column": "complaint_id", "references": "complaints" }],
+			"allowedRoles": ["customer"],
+			"maxRows": 20,
+			"maximumBytesBilled": 500000000
+		},
+		{
+			"queryId": "complaint_status",
+			"version": "v1",
+			"description": "Status of one complaint case owned by the customer.",
+			"sql": "SELECT complaint_id, creation_date, case_type, category, subcategory, affected_product_id, claimed_amount, currency, priority, status, first_response_date, resolution_date, sla_breached, resolution_days FROM `{project}.{dataset}.complaints` WHERE customer_id = @customer_id AND complaint_id = @complaint_id LIMIT 1",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				},
+				{
+					"name": "complaint_id",
+					"source": "caller",
+					"type": "string",
+					"required": true,
+					"maxLength": 64,
+					"format": "identifier"
+				}
+			],
+			"columns": [
+				{
+					"name": "complaint_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "creation_date",
+					"type": "timestamp",
+					"classification": "financial"
+				},
+				{
+					"name": "case_type",
+					"type": "string",
+					"classification": "financial"
+				},
+				{ "name": "category", "type": "string", "classification": "financial" },
+				{
+					"name": "subcategory",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "affected_product_id",
+					"type": "string",
+					"classification": "financial"
+				},
+				{
+					"name": "claimed_amount",
+					"type": "float64",
+					"classification": "financial"
+				},
+				{ "name": "currency", "type": "string", "classification": "financial" },
+				{ "name": "priority", "type": "string", "classification": "financial" },
+				{ "name": "status", "type": "string", "classification": "financial" },
+				{
+					"name": "first_response_date",
+					"type": "timestamp",
+					"classification": "financial"
+				},
+				{
+					"name": "resolution_date",
+					"type": "timestamp",
+					"classification": "financial"
+				},
+				{
+					"name": "sla_breached",
+					"type": "bool",
+					"classification": "financial"
+				},
+				{
+					"name": "resolution_days",
+					"type": "float64",
+					"classification": "financial"
+				}
+			],
+			"relations": [{ "column": "complaint_id", "references": "complaints" }],
+			"allowedRoles": ["customer"],
+			"maxRows": 1,
+			"maximumBytesBilled": 100000000
+		},
+		{
+			"queryId": "recent_interactions",
+			"version": "v1",
+			"description": "Call-center interactions for the customer within a date range, newest first (no transcript text).",
+			"sql": "SELECT interaction_id, interaction_date, interaction_type, channel, contact_reason, reason_category, duration_seconds, wait_time_seconds, was_resolved, requires_followup, detected_sentiment, was_escalated, has_transcript FROM `{project}.{dataset}.call_center_interactions` WHERE customer_id = @customer_id AND DATE(interaction_date) >= @from_date AND DATE(interaction_date) <= @to_date ORDER BY interaction_date DESC LIMIT 20",
+			"parameters": [
+				{
+					"name": "customer_id",
+					"source": "session",
+					"type": "string",
+					"binding": "customer_id"
+				},
+				{
+					"name": "from_date",
+					"source": "caller",
+					"type": "date",
+					"required": true
+				},
+				{
+					"name": "to_date",
+					"source": "caller",
+					"type": "date",
+					"required": true
+				}
+			],
+			"columns": [
+				{
+					"name": "interaction_id",
+					"type": "string",
+					"classification": "internal"
+				},
+				{
+					"name": "interaction_date",
+					"type": "timestamp",
+					"classification": "internal"
+				},
+				{
+					"name": "interaction_type",
+					"type": "string",
+					"classification": "internal"
+				},
+				{ "name": "channel", "type": "string", "classification": "internal" },
+				{
+					"name": "contact_reason",
+					"type": "string",
+					"classification": "internal"
+				},
+				{
+					"name": "reason_category",
+					"type": "string",
+					"classification": "internal"
+				},
+				{
+					"name": "duration_seconds",
+					"type": "float64",
+					"classification": "internal"
+				},
+				{
+					"name": "wait_time_seconds",
+					"type": "float64",
+					"classification": "internal"
+				},
+				{
+					"name": "was_resolved",
+					"type": "bool",
+					"classification": "internal"
+				},
+				{
+					"name": "requires_followup",
+					"type": "bool",
+					"classification": "internal"
+				},
+				{
+					"name": "detected_sentiment",
+					"type": "string",
+					"classification": "internal"
+				},
+				{
+					"name": "was_escalated",
+					"type": "bool",
+					"classification": "internal"
+				},
+				{
+					"name": "has_transcript",
+					"type": "bool",
+					"classification": "internal"
+				}
+			],
+			"relations": [
+				{ "column": "interaction_id", "references": "call_center_interactions" }
+			],
+			"allowedRoles": ["customer"],
+			"maxRows": 20,
+			"maximumBytesBilled": 500000000
+		}
+	]
+}

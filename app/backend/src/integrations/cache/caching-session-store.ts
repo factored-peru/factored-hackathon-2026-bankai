@@ -2,6 +2,7 @@ import type {
 	CreateSessionInput,
 	SessionContext,
 	SessionStore,
+	SupportedLocale,
 } from "../../domain/session.js";
 import { withLruCache } from "./lru-memo.js";
 
@@ -50,5 +51,17 @@ export class CachingSessionStore implements SessionStore {
 		this.cachedGet.invalidate(sessionId);
 		await this.inner.revoke(sessionId, reason);
 		this.cachedGet.invalidate(sessionId);
+	}
+
+	async updateLocale(
+		sessionId: string,
+		preferredLocale: SupportedLocale,
+	): Promise<SessionContext | null> {
+		this.cachedGet.invalidate(sessionId);
+		const updated = this.inner.updateLocale
+			? await this.inner.updateLocale(sessionId, preferredLocale)
+			: null;
+		this.cachedGet.invalidate(sessionId);
+		return updated;
 	}
 }

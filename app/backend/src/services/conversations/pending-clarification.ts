@@ -59,7 +59,10 @@ const maxExchanges = 3;
 /** Longer than this is a new question, not an answer to the pending one. */
 export const maxClarificationAnswerLength = 200;
 
-/** One message that carries the original query and what was asked/answered. */
+/**
+ * Carries the original query and confirmed context without feeding internal
+ * conversational instructions back as customer content to the JEV.
+ */
 export function composeClarifiedMessage(
 	pending: PendingClarification,
 	answer: string,
@@ -68,10 +71,9 @@ export function composeClarifiedMessage(
 		...pending.exchanges,
 		{ question: pending.question, answer },
 	].slice(-maxExchanges);
-	const lines = [`Consulta original: ${pending.original}`];
+	const lines = [`Solicitud original: ${pending.original}`];
 	for (const exchange of exchanges) {
-		lines.push(`Pregunta del asistente: ${exchange.question}`);
-		lines.push(`Respuesta del cliente: ${exchange.answer}`);
+		lines.push(`Dato confirmado: ${exchange.answer}`);
 	}
 	return { message: lines.join("\n"), exchanges };
 }

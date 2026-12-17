@@ -177,6 +177,69 @@ export class WorkflowService {
 		return true;
 	}
 
+	/**
+	 * Backoffice HTTP path for chat HITL: capability + tenant check, then decide.
+	 * Approved mock escalations complete the workflow without customer resume
+	 * (effect remains none; tool execution stays mock).
+	 */
+	async operatorDecide(input: {
+		approvalId: string;
+		decision: "approved" | "rejected";
+		operator: SessionContext;
+	}): Promise<
+		| Readonly<{
+				status: "ok";
+				workflowId: string;
+				threadId: string;
+				tenantId: string;
+		  }>
+		| Readonly<{ status: "not_found" }>
+		| Readonly<{ status: "forbidden"; reasonCode: string }>
+		| Readonly<{ status: "invalid"; reasonCode: string }>
+	> {
+		if (!input.operator.capabilities.includes("dispute.escalation.decide")) {
+			return { status: "forbidden", reasonCode: "capability_missing" };
+		}
+		const approval = await this.approvals.get(input.approvalId);
+		if (!approval) {
+			return { status: "not_found" };
+		}
+		if (
+			approval.decision !== "pending" ||
+			approval.consumedAt !== null ||
+			Date.parse(approval.expiresAt) <= this.clock.now().getTime()
+		) {
+			return { status: "invalid", reasonCode: "approval_not_usable" };
+		}
+		const proposal = await this.workflows.get(approval.workflowId);
+		if (!proposal || proposal.status !== "pending_approval") {
+			return { status: "invalid", reasonCode: "approval_not_resumable" };
+		}
+		if (proposal.identity.tenantId !== input.operator.tenantId) {
+			return { status: "forbidden", reasonCode: "approval_not_authorized" };
+		}
+		const decided = await this.decideApproval(
+			input.approvalId,
+			input.decision,
+		);
+		if (!decided) {
+			return { status: "invalid", reasonCode: "approval_not_usable" };
+		}
+		if (input.decision === "approved") {
+			await this.workflows.updateStatus(approval.workflowId, "completed");
+			await this.approvals.consume(
+				input.approvalId,
+				this.clock.now().toISOString(),
+			);
+		}
+		return {
+			status: "ok",
+			workflowId: approval.workflowId,
+			threadId: proposal.identity.threadId,
+			tenantId: proposal.identity.tenantId,
+		};
+	}
+
 	async resume(input: {
 		approvalId: string;
 		session: SessionContext;

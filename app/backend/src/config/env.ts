@@ -96,6 +96,11 @@ export const envSchema = z.object({
 		.default(2),
 	REALTIME_ENABLED: envBoolean.default(false),
 	DEMO_AUTH_ENABLED: envBoolean.default(false),
+	/** When true, POST /v1/sessions verifies Firebase ID tokens (ADR 0006). */
+	FIREBASE_AUTH_ENABLED: envBoolean.default(false),
+	FIREBASE_PROJECT_ID: z.string().default(""),
+	/** Single tenant resolved from durable profiles; browser/token claims do not select it. */
+	AUTH_DEFAULT_TENANT_ID: z.string().default(""),
 	DEMO_ACTOR_HMAC_KEY: z.string().default(""),
 	GCS_UPLOAD_BUCKET: z.string().default(""),
 	GCS_UPLOAD_PREFIX: z.string().default("conversation-uploads/"),
@@ -318,6 +323,29 @@ export function validateRuntimeConfiguration(settings: Env): Env {
 	if (settings.DEMO_AUTH_ENABLED && settings.APP_ENV === "prod") {
 		throw new Error("SVC-CORE-9006: DEMO_AUTH_ENABLED is forbidden in prod");
 	}
+	if (settings.FIREBASE_AUTH_ENABLED) {
+		const projectId =
+			settings.FIREBASE_PROJECT_ID.trim() ||
+			settings.GOOGLE_CLOUD_PROJECT.trim();
+		if (!projectId) {
+			throw new Error(
+				"SVC-CORE-9020: FIREBASE_AUTH_ENABLED requires FIREBASE_PROJECT_ID or GOOGLE_CLOUD_PROJECT",
+			);
+		}
+		if (
+			settings.APP_ENV !== "dev" &&
+			!settings.FIRESTORE_ENABLED
+		) {
+			throw new Error(
+				"SVC-CORE-9021: FIREBASE_AUTH_ENABLED outside dev requires FIRESTORE_ENABLED for user_profiles",
+			);
+		}
+		if (settings.APP_ENV !== "dev" && settings.AUTH_DEFAULT_TENANT_ID.trim().length === 0) {
+			throw new Error(
+				"SVC-CORE-9023: AUTH_DEFAULT_TENANT_ID is required outside dev",
+			);
+		}
+	}
 	if (settings.KG_RAG_LOCAL_ENABLED && settings.APP_ENV === "prod") {
 		throw new Error("SVC-CORE-9012: KG_RAG_LOCAL_ENABLED is forbidden in prod");
 	}
@@ -368,6 +396,7 @@ export function validateRuntimeConfiguration(settings: Env): Env {
 			["CHAT_ENABLED", settings.CHAT_ENABLED],
 			["REALTIME_ENABLED", settings.REALTIME_ENABLED],
 			["FIRESTORE_ENABLED", settings.FIRESTORE_ENABLED],
+			["FIREBASE_AUTH_ENABLED", settings.FIREBASE_AUTH_ENABLED],
 			["SESSION_STORE_ENABLED", settings.SESSION_STORE_ENABLED],
 			["BIGQUERY_ENABLED", settings.BIGQUERY_ENABLED],
 			["JEV_ENABLED", settings.JEV_ENABLED],
@@ -377,8 +406,8 @@ export function validateRuntimeConfiguration(settings: Env): Env {
 		]
 			.filter(([, enabled]) => !enabled)
 			.map(([name]) => name);
-		// ADR 0022: the demo login may drive the agent outside prod; SVC-CORE-9006
-		// already forbids it in prod, where Firebase Auth (ADR 0006) takes over.
+		// Agentic traffic always has authenticated identity and a trusted primary
+		// decision provider. It never downgrades to heuristic routing.
 		if (settings.DEMO_AUTH_ENABLED && settings.APP_ENV === "prod") {
 			missing.push("DEMO_AUTH_ENABLED=false");
 		}

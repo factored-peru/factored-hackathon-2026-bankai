@@ -14,6 +14,7 @@ import type {
 	ModelEvidence,
 } from "../../domain/retrieval/contracts.js";
 import type { SessionContext } from "../../domain/session.js";
+import type { SupportedLocale } from "../../domain/session.js";
 
 export type GuardrailInspection = Readonly<{
 	surface: GuardrailSurface;
@@ -40,6 +41,7 @@ export interface DecisionModelProvider {
 		state: DecisionState;
 		evidence: ModelEvidence[];
 		traceId: string;
+		locale?: SupportedLocale;
 	}): Promise<ModelInvocation<ModelDecision>>;
 }
 
@@ -49,6 +51,7 @@ export interface ResponseGenerator {
 		state: DecisionState;
 		authorizedResult: unknown;
 		traceId: string;
+		locale?: SupportedLocale;
 	}): Promise<ModelInvocation<string>>;
 }
 

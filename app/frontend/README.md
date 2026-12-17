@@ -1,56 +1,58 @@
 # Frontend
 
-Esta carpeta es propietaria de la experiencia web cliente y backoffice.
-La decisión normativa de stack y entrega vive en
-`../../docs/adr/0021-frontend-app-hosting-delivery.md`.
+Experiencia web cliente y backoffice. Decisión normativa:
+`../../docs/adr/0021-frontend-app-hosting-delivery.md`. Auth:
+`../../docs/adr/0006-production-authentication-authorization.md`.
+Realtime: `../../docs/adr/0022-realtime-conversation-demo-integration.md`.
+Handoff smoke: `../../docs/handoffs/frontend-auth-smoke-p0-16-22-38.md`.
 
-Handoff de desbloqueo Auth/CORS/smoke (P0-16–20 / P0-22 / P0-38):
-`../../docs/handoffs/frontend-auth-smoke-p0-16-22-38.md`.
+- Runtime: Next.js 15.5 (parche CVE; ADR 0021 pedía 15.2), React, TypeScript,
+  Tailwind CSS, Bun.
+- Identidad: Firebase Auth obtiene el ID token; el frontend lo
+  entrega **una vez** en `POST /v1/sessions`. El backend verifica y emite cookie
+  de sesión opaca. Las llamadas siguientes usan `credentials: "include"`.
+- Hosting: Firebase App Hosting (`apphosting.yaml`). No Vercel.
 
-- Runtime: Next.js con React y TypeScript.
-- Estilos: Tailwind CSS.
-- Identidad: Firebase Auth; el ID token se entrega al backend en cada llamada
-  protegida.
-- Hosting: Firebase App Hosting.
-
-El frontend no consulta BigQuery, GCS, Firestore ni Valkey directamente. Solo
-consume la API autorizada de `app/backend/` y muestra evidencia, estado de caso
-y acciones permitidas por el control plane.
-
-## Contrato de integración backend
-
-Mientras se crea el scaffold, el cliente puede implementar contra
-`../backend/specs/openapi.json` y `../backend/specs/asyncapi.json`. El flujo demo
-es `GET /v1/demo/actors` → `POST /v1/demo/sessions` → `GET /v1/me` → WebSocket
-`/v1/realtime`. El socket recibe snapshots y eventos incrementales; ante cierre,
-el cliente debe reconectar y obtener `GET /v1/conversations/{threadId}`. En
-local debe correr en el puerto 3001 y usar `credentials: "include"`; el backend
-demo corre en `localhost:3000` y documenta los aliases e IDs sintéticos en su
-README.
-
-El navegador nunca recibe `customer_id`, SQL, referencias GCS internas ni datos
-sin sanear. Las cargas de imagen/audio se realizan por la URL autorizada de
-`POST /v1/uploads`, nunca por WebSocket. Backoffice usa su alias demo y sólo
-muestra trazabilidad entregada por la API.
+El frontend no consulta BigQuery, GCS, Firestore ni Valkey. Solo consume la API
+de `app/backend/`.
 
 ## Guía de invocación
 
-**Estado actual: no hay `package.json`, lockfile, código Next.js ni configuración
-de Firebase App Hosting en esta carpeta.** Por tanto, no hay comando ejecutable
-de instalación, desarrollo, build o despliegue todavía. La tarea de scaffold
-debe crear esas piezas y actualizar esta tabla antes de declarar la capa lista.
+Ejecuta desde `app/frontend/`.
 
-Una vez creado el scaffold, el contrato de operación con Bun será:
-
-| Objetivo | Comando previsto | Condición |
+| Objetivo | Comando | Condición |
 | --- | --- | --- |
-| Instalar dependencias | `bun install --frozen-lockfile` | Existe lockfile versionado. |
-| Desarrollo | `bun run dev` | Existe el script Next.js. |
-| Build de entrega | `bun run build` | Existen configuración y variables no secretas validadas. |
-| Servir build | `bun run start` | El build anterior terminó correctamente. |
+| Instalar | `bun install --frozen-lockfile` | Lockfile versionado |
+| Desarrollo | `bun run dev` | Puerto **3001**; backend en `:3000` o Cloud Run |
+| Build | `bun run build` | Vars públicas validadas |
+| Servir build | `bun run start` | Tras `build` |
 
-Firebase App Hosting entrega desde la integración de repositorio y la rama
-configurada; no se usará Vercel ni un despliegue manual no aprobado. Revisa el
-[CLI de Next.js](https://nextjs.org/docs/app/api-reference/cli/next) y
-[Firebase App Hosting](https://firebase.google.com/docs/app-hosting) al
-implementar el scaffold y su entrega.
+Copia `.env.example` → `.env.local` (gitignored). En local, deja
+`NEXT_PUBLIC_API_BASE` vacío para el rewrite `/backend` → `BACKEND_ORIGIN`.
+
+Entrada: `/` → Cliente (`/chat`) o Backoffice (`/backoffice`). Un modal exige
+elegir Español o Português (Brasil) antes de iniciar; la preferencia se envía
+al crear la sesión y puede cambiarse desde la cabecera. AuthGate usa solo
+Firebase Auth. Para el flujo de pruebas se conservan los prefills configurables
+de las cuentas de demostración; no sustituyen la autorización durable del backend.
+
+Una cuenta autenticada requiere un `user_profile` activo, asignado por backend
+con tenant, rol y capabilities. No se exponen ni configuran secretos en el
+navegador.
+
+## Limitaciones conocidas (no inventar APIs)
+
+- El backoffice muestra sólo conversación y trazabilidad saneada; no es un CRM
+  ni expone perfiles o identificadores bancarios.
+- Historial in-memory se pierde si el proceso backend reinicia sin stores
+  productivos.
+- `frontend/atiende/` es un build `.next` obsoleto; **no** desplegar desde ahí.
+
+## Contrato de integración
+
+Specs: `../backend/specs/openapi.json`, `asyncapi.json`.
+
+1. Firebase: sign-in → ID token + locale → `POST /v1/sessions` → cookie → WS.
+2. Ante cierre WS: reconectar + `GET /v1/conversations/{threadId}`.
+3. HITL: `POST /v1/approvals/{approvalId}/decisions` con el `approvalId` del evento.
+4. Origen del frontend allowlisted en `CORS_ALLOWED_ORIGINS` del backend.

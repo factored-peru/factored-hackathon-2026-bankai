@@ -1,4 +1,4 @@
-# ADR 0022: Conversación en tiempo real y demo integrada al frontend
+# ADR 0022: Conversación en tiempo real durable y frontend conectado
 
 ## Status
 
@@ -19,15 +19,16 @@ socket en AsyncAPI. Cada evento contiene hilo, revisión y trace ID; el cliente
 reconecta y rehidrata el snapshot antes de continuar.
 
 Firestore guarda únicamente snapshots, checkpoints, HITL y trazabilidad
-saneados. Valkey conserva sesión, mapeos demo efímeros, idempotencia y fan-out.
-GCS recibe adjuntos privados por URL firmada; no se envían binarios por socket ni
-se entregan a modelos en esta etapa. La sesión demo devuelve aliases, nunca
-`customer_id`; el backend mantiene el vínculo a BigQuery y usa consultas
-cerradas. Backoffice demo puede revisar el tenant demo y recibe alertas HITL.
+saneados. Valkey conserva sesión, idempotencia y fan-out. GCS recibe adjuntos
+privados por URL firmada; no se envían binarios por socket ni se entregan a
+modelos en esta etapa. La sesión productiva deriva identidad, tenant y
+capacidades desde Firebase Auth y `user_profiles`; el backend mantiene el
+vínculo a BigQuery y usa consultas cerradas. Backoffice revisa conversaciones
+autorizadas y alertas HITL, y sólo aprueba o rechaza escalaciones.
 
-`DEMO_AUTH_ENABLED` sólo se permite fuera de producción. Firebase Auth mantiene
-el camino de producción. Structured RAG permanece cerrado hasta que exista un
-catálogo aprobado; el chat demo no lo sustituye.
+`DEMO_AUTH_ENABLED` se limita a pruebas y desarrollo local explícito; no forma
+parte del frontend ni del runtime conectado. Structured RAG permanece cerrado
+hasta que exista un catálogo aprobado.
 
 ## Consequences
 

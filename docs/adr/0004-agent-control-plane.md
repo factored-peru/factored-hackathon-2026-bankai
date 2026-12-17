@@ -14,7 +14,7 @@ estado no confiable, aun cuando hayan pasado una validación estructural.
 ## Context
 
 Dispute Transaction Support combina conversación, evidencia estructurada de
-transacciones y disputas, y escalamiento humano simulado. El modelo no puede
+transacciones y disputas, y escalamiento humano trazable. El modelo no puede
 ser una frontera de autorización ni elegir consultas o efectos libremente.
 
 ## Decision
@@ -26,17 +26,25 @@ Fastify, Zod y un `StateGraph` de LangGraph.js. Su secuencia normativa es:
 sesión -> normalización/privacidad -> Model Armor -> JEV primario
   llm -> policy -> respuesta
   database -> catálogo Structured -> JEV Structured -> policy -> Structured RAG
-  relations -> catálogo KG -> JEV KG -> policy -> KG-RAG
+  relationships -> catálogo KG -> JEV KG -> policy -> KG-RAG
   ood -> policy -> respuesta segura
 ```
 
 - Firebase Auth aporta identidad; el backend resuelve tenant, rol y
   capacidades. El prompt nunca aporta esa autoridad.
-- El JEV primario solo elige `llm`, `database`, `relations` u `ood`; no
+- El JEV primario solo elige `llm`, `database`, `relationships` u `ood` (opción
+  TypeSafe `relationships`, antes `aggregate_relations` / docs `relations`); no
   autoriza ni ejecuta. Ambigüedad o baja confianza pasan a aclaración.
+  `relationships` es para patrones/asociaciones agregadas (p. ej. demoras SLA,
+  duración de caso, señales de fraude poblacionales, relaciones entre
+  comercios), no el ledger del cliente. La opción sólo se ofrece si el runtime
+  KG está disponible.
   Fraude activo, cargo no reconocido **formal**, pedido de humano/ombuds y
   demás casos `escalate_hitl` del mapa de producto **no son** `ood`: permanecen
   in-domain y se escalan.
+- Si el JEV primario no está disponible, responde con forma inválida o no
+  alcanza el umbral, el control plane no usa un clasificador heurístico: pide
+  una aclaración segura o falla cerrado antes de recuperar evidencia.
 - Outcomes de turno del control plane (cajones excluyentes tras el gate):
   `answerable` (lectura/explicación con evidencia ALLOW), `escalate_hitl`
   (capability `escalation.request` → Policy `REQUIRE_APPROVAL`), `ood_refuse`
@@ -66,7 +74,8 @@ sesión -> normalización/privacidad -> Model Armor -> JEV primario
   activo; queda como `TODO` decidir entre el patrón preconstruido de LangGraph
   y un loop propio, siempre acotado por policy.
 - El primer flujo operativo sólo consulta evidencia autorizada y solicita un
-  escalamiento mock sujeto a aprobación de operador. Presentar, cancelar o
+  escalamiento sujeto a aprobación de operador, sin efecto financiero.
+  Presentar, cancelar o
   modificar una disputa bancaria es una capacidad DENY y no tiene herramienta.
 - Las pruebas de JEV comparan cada decisión con una ejecución limpia y un
   rerun idéntico. Las variantes de una sola edición para rewording, opinión,

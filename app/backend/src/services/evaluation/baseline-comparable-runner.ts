@@ -35,7 +35,7 @@ const AB_BASELINE_QUERY_PLANS = [
 	},
 ] as const;
 
-const ALLOWED_PLAN_IDS = new Set(
+const ALLOWED_PLAN_IDS = new Set<string>(
 	AB_BASELINE_QUERY_PLANS.map((plan) => plan.queryId),
 );
 

@@ -49,6 +49,42 @@ Binary bytes live in GCS (`GCS_UPLOAD_BUCKET` / prefix). Never over WebSocket.
 | `displayLabel` | Optional |
 | `updatedAt` | ISO timestamp |
 
+### `workflow_proposals`
+
+| Field | Notes |
+| --- | --- |
+| Doc id | `workflowId` |
+| Body | Full `ActionProposal` (identity, call, actionHash, policy, decisionState, status) |
+
+### `hitl_approvals`
+
+| Field | Notes |
+| --- | --- |
+| Doc id | `approvalId` |
+| Body | Full `Approval`; `decide` / `consume` are single-doc Firestore transactions (CAS) |
+
+### `workflow_clarifications`
+
+| Field | Notes |
+| --- | --- |
+| Doc id | `clarificationId` |
+| Body | Full workflow `Clarification` (HITL path). Distinct from Valkey `PendingClarificationStore` used for missing Structured params. |
+
+### `conversation_realtime_events`
+
+| Field | Notes |
+| --- | --- |
+| Doc id | Auto-id |
+| `tenantId`, `eventId`, `createdAt`, `expireAt` | Fan-out metadata |
+| `event` | Sanitized `WebsocketServerEvent` (`hitl.created`, snapshots, …) |
+
+**Composite index:** `tenantId` ASC, `createdAt` ASC (for multi-instance `onSnapshot` fan-out).
+Declared in [`firestore.indexes.json`](../../../firestore.indexes.json). Prefer a Firestore TTL policy on `expireAt` in ops.
+
+When `FIRESTORE_ENABLED` (+ GCS upload bucket), `createProductiveDataStores` wires
+Firestore HITL stores and `FirestoreConversationEventPublisher`. Without those
+flags, control plane keeps process-local Maps / in-memory publisher.
+
 ### Demo identity seed
 
 Seed script (owner layer: `app/backend/`):
@@ -66,6 +102,25 @@ bun run seed:firestore-demo-identity -- --execute --from-bigquery
   `workflow_dispatch` “Seed Firestore demo identity”).
 - Fixture mode uses synthetic customer ids; BigQuery mode uses the same HMAC
   cohort as `BigQueryDemoActorDirectory` without printing source values.
+
+### Verificación ADC (2026-10-05)
+
+Comprobado con Application Default Credentials contra
+`projects/factored-hackathon/databases/(default)` (`FIRESTORE_NATIVE`,
+`us-central1`):
+
+| Chequeo | Resultado |
+| --- | --- |
+| Seed `user_profiles` | 2 docs activos (`demo-customer-1`, `demo-backoffice-1`) |
+| Seed `customer_identity_bindings` | 1 binding activo (customer) |
+| Colección `conversation_snapshots` | Legible (muestras presentes) |
+| Índice list (`tenantId` + `ownerUserId` + `trace.updatedAt`) | `READY`; query indexada OK |
+| Seed dry-run local | `bun run seed:firestore-demo-identity` → plan fixture sin GCP |
+
+No hace falta “levantar App” ni emulador para Firestore: el backend usa ADC +
+`FIRESTORE_ENABLED`. **Firebase App Hosting** / scaffold Next bajo
+`app/frontend/` siguen ausentes (ADR 0021); `frontend/atiende` es build `.next`
+sin fuente y no sustituye App Hosting.
 
 ### `pipeline_leases` (offline pipeline)
 

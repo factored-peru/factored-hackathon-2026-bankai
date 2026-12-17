@@ -15,7 +15,15 @@ import type { KeyValueStore } from "../../src/integrations/kv/key-value-store.js
 import { KvSessionStore } from "../../src/integrations/kv/kv-session-store.js";
 import { InMemoryDemoActorDirectory } from "../../src/integrations/memory/demo-actor-directory.js";
 import { InMemoryAttachmentStore } from "../../src/integrations/memory/in-memory-attachment-store.js";
-import { InMemoryConversationStore } from "../../src/integrations/memory/in-memory-conversation-store.js";
+import {
+	InMemoryApprovalStore,
+	InMemoryClarificationStore,
+	InMemoryWorkflowStore,
+} from "../../src/integrations/memory/in-memory-control-stores.js";
+import {
+	InMemoryConversationEventPublisher,
+	InMemoryConversationStore,
+} from "../../src/integrations/memory/in-memory-conversation-store.js";
 import type { ProductiveDataStores } from "../../src/integrations/productive-data-stores.js";
 import { createSessionRuntime } from "../../src/integrations/session-runtime.js";
 
@@ -117,6 +125,12 @@ function productiveFromMemory(
 		attachmentStore: new InMemoryAttachmentStore() as never,
 		userProfileStore: new FirestoreUserProfileStore(firestore as never),
 		customerIdentity: new FirestoreCustomerIdentityResolver(firestore as never),
+		hitl: {
+			workflows: new InMemoryWorkflowStore(),
+			approvals: new InMemoryApprovalStore(),
+			clarifications: new InMemoryClarificationStore(),
+		},
+		eventPublisher: new InMemoryConversationEventPublisher(),
 	};
 }
 

@@ -201,7 +201,7 @@ function clarifyingRagRuntime(seen: string[]) {
 		structuredJev: {
 			select: async ({ query }: { query: string }) => {
 				seen.push(query);
-				const answered = query.includes("Respuesta del cliente");
+				const answered = query.includes("Dato confirmado:");
 				return {
 					decision: "select" as const,
 					queryId: "recent_transactions",
@@ -282,7 +282,7 @@ async function start(
 	const sessions = new InMemorySessionStore();
 	const publisher = new InMemoryConversationEventPublisher();
 	const attachments = new InMemoryAttachmentStore();
-	const { runner } = createControlPlaneConversationRuntime({
+	const { runner, workflows } = createControlPlaneConversationRuntime({
 		sessions,
 		signal: options.signal ?? new HeuristicHitlDecisionSignalProvider(),
 		model: options.model ?? new SafeInformationalModelProvider(),
@@ -302,6 +302,7 @@ async function start(
 			publisher,
 			runner,
 		),
+		workflows,
 	};
 	const app = await buildServer({ env: runtimeEnv, conversationRuntime });
 	const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
@@ -356,6 +357,111 @@ describe("control_plane through the real server and WebSocket", () => {
 		expect(harness.calls.knowledgeGraph).toBe(0);
 	});
 
+	test("backoffice can approve a chat HITL via /v1/approvals", async () => {
+		const harness = await start();
+		const customer = await openChat({
+			baseUrl: harness.baseUrl,
+			actorId: "demo-customer-1",
+			origin,
+			timeoutMs: 10_000,
+		});
+		const turn = await customer.send("quiero hablar con un humano");
+		expect(turn.status).toBe("pending_approval");
+		const approvalId =
+			turn.events
+				.map((event) => {
+					const payload = event.payload as { approvalId?: unknown } | null;
+					return typeof payload?.approvalId === "string"
+						? payload.approvalId
+						: null;
+				})
+				.find((id) => id !== null) ?? null;
+		expect(approvalId).toBeTruthy();
+		await customer.close();
+
+		const login = await fetch(new URL("/v1/demo/sessions", harness.baseUrl), {
+			method: "POST",
+			headers: { "content-type": "application/json", origin },
+			body: JSON.stringify({ actorId: "demo-backoffice-1" }),
+		});
+		expect(login.status).toBe(201);
+		const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+		expect(cookie.length).toBeGreaterThan(0);
+
+		const decided = await fetch(
+			new URL(`/v1/approvals/${approvalId}/decisions`, harness.baseUrl),
+			{
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					origin,
+					cookie,
+				},
+				body: JSON.stringify({ decision: "approved" }),
+			},
+		);
+		expect(decided.status).toBe(200);
+		const body = (await decided.json()) as {
+			case: { source?: string; status?: string };
+			action: { effect?: string } | null;
+		};
+		expect(body.case.source).toBe("control_plane");
+		expect(body.case.status).toBe("escalated");
+		expect(body.action).toBeNull();
+	});
+
+	test("backoffice can reject a chat HITL via /v1/approvals", async () => {
+		const harness = await start();
+		const customer = await openChat({
+			baseUrl: harness.baseUrl,
+			actorId: "demo-customer-1",
+			origin,
+			timeoutMs: 10_000,
+		});
+		const turn = await customer.send("quiero hablar con un humano");
+		expect(turn.status).toBe("pending_approval");
+		const approvalId =
+			turn.events
+				.map((event) => {
+					const payload = event.payload as { approvalId?: unknown } | null;
+					return typeof payload?.approvalId === "string"
+						? payload.approvalId
+						: null;
+				})
+				.find((id) => id !== null) ?? null;
+		expect(approvalId).toBeTruthy();
+		await customer.close();
+
+		const login = await fetch(new URL("/v1/demo/sessions", harness.baseUrl), {
+			method: "POST",
+			headers: { "content-type": "application/json", origin },
+			body: JSON.stringify({ actorId: "demo-backoffice-1" }),
+		});
+		expect(login.status).toBe(201);
+		const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+
+		const decided = await fetch(
+			new URL(`/v1/approvals/${approvalId}/decisions`, harness.baseUrl),
+			{
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					origin,
+					cookie,
+				},
+				body: JSON.stringify({ decision: "rejected" }),
+			},
+		);
+		expect(decided.status).toBe(200);
+		const body = (await decided.json()) as {
+			case: { source?: string; status?: string };
+			action: { effect?: string } | null;
+		};
+		expect(body.case.source).toBe("control_plane");
+		expect(body.case.status).toBe("denied");
+		expect(body.action).toBeNull();
+	});
+
 	test("an ambiguous message asks for clarification and reads nothing", async () => {
 		const harness = await start();
 		const turn = await ask(harness, "ayuda");
@@ -394,8 +500,12 @@ describe("a clarification is answered in the next message of the thread", () => 
 			"PRD-AAA del 2026-09-01 al 2026-09-30",
 		);
 		expect(first.status).toBe("awaiting_clarification");
-		expect(first.reply).toContain("el producto (su código) y el periodo");
-		expect(first.reply).toContain("• PRD-AAA (Tarjeta Crédito, COP)");
+		expect(first.reply).toContain(
+			"el producto que deseas revisar y el período que deseas consultar",
+		);
+		expect(first.reply).toContain(
+			"• Producto terminado en -AAA (Tarjeta Crédito, COP)",
+		);
 
 		expect(answered.status).toBe("completed");
 		expect(answered.reply).toContain("recent_transactions:v1: 1 resultado");
@@ -403,9 +513,9 @@ describe("a clarification is answered in the next message of the thread", () => 
 
 		// The selector saw the original query together with the exchange.
 		expect(seen[1]).toContain(
-			"Consulta original: cuales son mis ultimos movimientos",
+			"Solicitud original: cuales son mis ultimos movimientos",
 		);
-		expect(seen[1]).toContain("Respuesta del cliente: PRD-AAA del 2026-09-01");
+		expect(seen[1]).toContain("Dato confirmado: PRD-AAA del 2026-09-01");
 	});
 
 	test("the pending query is used once", async () => {
@@ -413,6 +523,7 @@ describe("a clarification is answered in the next message of the thread", () => 
 			"PRD-AAA del 2026-09-01 al 2026-09-30",
 		);
 		expect(seen[2]).toBe("cuales son mis ultimos movimientos");
+		expect(seen[2]).not.toContain("Pregunta del asistente:");
 		expect(third.status).toBe("awaiting_clarification");
 	});
 
@@ -420,7 +531,7 @@ describe("a clarification is answered in the next message of the thread", () => 
 		const { seen } = await twoTurns(
 			`quiero saber ${"muchas cosas sobre mis movimientos ".repeat(8)}`,
 		);
-		expect(seen[1]).not.toContain("Consulta original");
+		expect(seen[1]).not.toContain("Solicitud original");
 	});
 });
 
@@ -459,8 +570,7 @@ describe("the primary JEV decides the route, not keywords", () => {
 			apiKey: "k",
 			model: "m",
 			timeoutMs: 1000,
-			relations: true,
-			fallback: new HeuristicHitlDecisionSignalProvider(),
+			relationships: true,
 			fetch: (async () =>
 				answer === "down"
 					? new Response("{}", { status: 503 })
@@ -505,10 +615,10 @@ describe("the primary JEV decides the route, not keywords", () => {
 		expect(harness.calls.structured).toBe(0);
 	});
 
-	test("with the JEV down the keyword provider keeps the chat working", async () => {
+	test("with the JEV down the chat fails closed before retrieval", async () => {
 		const harness = await start({ signal: jev("down") });
 		const turn = await ask(harness, "cuales son mis ultimos movimientos");
-		expect(turn.status).toBe("completed");
-		expect(harness.calls.structured).toBe(1);
+		expect(turn.status).toBe("failed");
+		expect(harness.calls.structured).toBe(0);
 	});
 });

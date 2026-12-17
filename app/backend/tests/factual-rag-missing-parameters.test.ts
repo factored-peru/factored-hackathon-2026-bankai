@@ -204,9 +204,15 @@ describe("FactualRagRouteHandler asks for what is missing", () => {
 		const result = await run();
 		expect(result.status).toBe("pending_clarification");
 		if (result.status !== "pending_clarification") return;
-		expect(result.question).toContain("el producto (su código) y el periodo");
-		expect(result.question).toContain("• PRD-AAA (Tarjeta Crédito, COP)");
-		expect(result.question).toContain("• PRD-BBB (Cuenta Ahorro, COP)");
+		expect(result.question).toContain(
+			"el producto que deseas revisar y el período que deseas consultar",
+		);
+		expect(result.question).toContain(
+			"• Producto terminado en -AAA (Tarjeta Crédito, COP)",
+		);
+		expect(result.question).toContain(
+			"• Producto terminado en -BBB (Cuenta Ahorro, COP)",
+		);
 		// Only ids, types and currencies leave the evidence; never a balance.
 		expect(result.question).not.toContain("111");
 		expect(executed).toEqual(["recent_transactions", "customer_products"]);
@@ -220,7 +226,7 @@ describe("FactualRagRouteHandler asks for what is missing", () => {
 		const result = await run();
 		expect(result.status).toBe("pending_clarification");
 		if (result.status !== "pending_clarification") return;
-		expect(result.question).toContain("el periodo");
+		expect(result.question).toContain("el período que deseas consultar");
 		expect(result.question).not.toContain("PRD-AAA");
 		expect(executed).toEqual(["recent_transactions"]);
 	});
@@ -230,7 +236,7 @@ describe("FactualRagRouteHandler asks for what is missing", () => {
 		const result = await run();
 		expect(result.status).toBe("pending_clarification");
 		if (result.status !== "pending_clarification") return;
-		expect(result.question).toContain("el producto (su código)");
-		expect(result.question).not.toContain("Tus productos");
+		expect(result.question).toContain("el producto que deseas revisar");
+		expect(result.question).not.toContain("Productos disponibles");
 	});
 });

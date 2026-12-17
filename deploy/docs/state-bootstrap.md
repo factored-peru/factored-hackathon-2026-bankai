@@ -46,14 +46,12 @@ raw prompts or evidence.
    [seed-firestore-demo-identity.yml](../../.github/workflows/seed-firestore-demo-identity.yml)
    with Environment `ci-cd-factored` + WIF. See
    [firestore-collections.md](../../app/backend/docs/firestore-collections.md).
-6. Firestore composite index for `conversation_snapshots` is declared in repo
-   root [`firestore.indexes.json`](../../firestore.indexes.json) (same fields
+6. Firestore composite indexes for `conversation_snapshots` and
+   `conversation_realtime_events` are declared in repo root
+   [`firestore.indexes.json`](../../firestore.indexes.json) (same fields
    as `modules/state`). Deploy without TF apply:
    `firebase deploy --only firestore:indexes` or
-   `gcloud firestore indexes composite create --collection-group=conversation_snapshots
-   --field-config field-path=tenantId,order=ascending
-   --field-config field-path=ownerUserId,order=ascending
-   --field-config field-path=trace.updatedAt,order=descending`.
+   `gcloud firestore indexes composite create` for each collection group.
 7. Flags: [staging-flag-matrix.md](staging-flag-matrix.md).
 
 ## Demo session smoke (staging, read-only)

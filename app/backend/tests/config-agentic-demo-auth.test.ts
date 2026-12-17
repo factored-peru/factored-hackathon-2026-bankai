@@ -54,4 +54,16 @@ describe("agentic chat with the demo login (ADR 0022)", () => {
 			validate({ APP_ENV: "dev", MODEL_ARMOR_ENABLED: false }),
 		).toThrow("SVC-CORE-9010");
 	});
+
+	test("allows heuristic signal when JEV is off", () => {
+		expect(() =>
+			validate({
+				APP_ENV: "staging",
+				JEV_ENABLED: false,
+				JEV_BASE_URL: "",
+				JEV_API_KEY: "",
+				JEV_MODEL: "",
+			}),
+		).not.toThrow();
+	});
 });

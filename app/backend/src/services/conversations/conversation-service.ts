@@ -68,9 +68,15 @@ export class ConversationService {
 		const previous = await this.store.get(threadId);
 		if (previous && !this.canAccess(input.session, previous))
 			throw new Error("conversation_not_authorized");
+		if (previous?.trace.status === "pending_approval") {
+			throw new Error("conversation_pending_approval");
+		}
 		if (
 			previous?.trace.status === "generating" ||
-			previous?.trace.status === "queued"
+			previous?.trace.status === "queued" ||
+			previous?.trace.status === "normalizing" ||
+			previous?.trace.status === "deciding" ||
+			previous?.trace.status === "retrieving"
 		) {
 			throw new Error("conversation_busy");
 		}
@@ -231,6 +237,83 @@ export class ConversationService {
 			if (await this.store.save(failed, snapshot.revision))
 				await this.emit(failed, "run.state", { status: "failed" });
 		}
+	}
+
+	/**
+	 * Operator closes a chat HITL pause after WorkflowService.operatorDecide.
+	 * Publishes run.state + assistant.completed for backoffice UI / WS clients.
+	 */
+	async completeHitl(input: {
+		session: SessionContext;
+		threadId: string;
+		approvalId: string;
+		decision: "approved" | "rejected";
+	}): Promise<{
+		threadId: string;
+		status: ConversationRunStatus;
+		response: string;
+	}> {
+		if (
+			!input.session.capabilities.includes("dispute.escalation.decide") &&
+			!this.isBackoffice(input.session)
+		) {
+			throw new Error("hitl_decide_forbidden");
+		}
+		const previous = await this.store.get(input.threadId);
+		if (!previous || previous.tenantId !== input.session.tenantId) {
+			throw new Error("conversation_not_found");
+		}
+		if (
+			previous.trace.approvalId !== null &&
+			previous.trace.approvalId !== input.approvalId
+		) {
+			throw new Error("approval_mismatch");
+		}
+		const status: ConversationRunStatus =
+			input.decision === "approved" ? "completed" : "denied";
+		const response =
+			input.decision === "approved"
+				? "Un asesor revisó la solicitud y autorizó su escalamiento. El chat no ejecuta operaciones financieras."
+				: "Un asesor rechazó el escalamiento solicitado.";
+		const completedAt = this.now().toISOString();
+		const completed = this.snapshot(
+			previous,
+			input.session,
+			previous.threadId,
+			[
+				...previous.messages,
+				{
+					messageId: `${previous.trace.traceId}:hitl-decision`,
+					role: "assistant",
+					content: response,
+					attachments: [],
+					createdAt: completedAt,
+				},
+			],
+			{
+				...previous.trace,
+				status,
+				reasonCode: input.decision === "rejected" ? "hitl_rejected" : null,
+				approvalId: input.approvalId,
+				updatedAt: completedAt,
+			},
+		);
+		if (!(await this.store.save(completed, previous.revision))) {
+			throw new Error("conversation_revision_conflict");
+		}
+		await this.emit(completed, "run.state", {
+			status,
+			approvalId: input.approvalId,
+			decision: input.decision,
+		});
+		await this.emit(completed, "assistant.completed", {
+			status,
+			response,
+			messageId: `${previous.trace.traceId}:hitl-decision`,
+			approvalId: input.approvalId,
+			decision: input.decision,
+		});
+		return { threadId: completed.threadId, status, response };
 	}
 
 	private snapshot(

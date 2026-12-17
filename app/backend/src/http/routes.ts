@@ -15,6 +15,7 @@ import {
 import { errorCodes } from "../domain/error-codes.js";
 import { AppError } from "../domain/errors.js";
 import type { SessionContext, SessionStore } from "../domain/session.js";
+import { supportedLocales } from "../domain/session.js";
 import type {
 	KgAdminError,
 	KgAdminService,
@@ -27,6 +28,7 @@ import type {
 	DemoActorDirectory,
 } from "../services/ports/conversation.js";
 import type { SessionAuthService } from "../services/session-auth-service.js";
+import type { WorkflowService } from "../services/workflows/workflow-service.js";
 import type { AppIntegrations } from "./server.js";
 
 const openApiSpecUrl = new URL("../../specs/openapi.json", import.meta.url);
@@ -52,9 +54,29 @@ function serviceTokenFromHeader(request: FastifyRequest): string | undefined {
 	return header.slice("Bearer ".length);
 }
 
-function sessionSetCookieHeader(cookieName: string, sessionId: string): string {
-	const secure = cookieName.startsWith("__Host-") ? "; Secure" : "";
-	return `${cookieName}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Strict${secure}`;
+function sessionSetCookieHeader(
+	cookieName: string,
+	sessionId: string,
+	options: { crossOrigin: boolean } = { crossOrigin: false },
+): string {
+	const hostCookie = cookieName.startsWith("__Host-");
+	// Local same-site (Next rewrite / localhost) keeps Lax. Staging/prod App
+	// Hosting → Cloud Run is cross-site and needs None + Secure.
+	const sameSite = options.crossOrigin || hostCookie ? "None" : "Lax";
+	const secure =
+		hostCookie || options.crossOrigin || sameSite === "None" ? "; Secure" : "";
+	return `${cookieName}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=${sameSite}${secure}`;
+}
+
+function clearSessionCookieHeader(
+	cookieName: string,
+	options: { crossOrigin: boolean } = { crossOrigin: false },
+): string {
+	const hostCookie = cookieName.startsWith("__Host-");
+	const sameSite = options.crossOrigin || hostCookie ? "None" : "Lax";
+	const secure =
+		hostCookie || options.crossOrigin || sameSite === "None" ? "; Secure" : "";
+	return `${cookieName}=; Path=/; HttpOnly; SameSite=${sameSite}${secure}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 
 function tokensMatch(actual: string, expected: string): boolean {
@@ -90,14 +112,16 @@ export type DisputeHttpRuntime = Readonly<{
 
 export type ConversationHttpRuntime = Readonly<{
 	sessions: SessionStore;
-	demoActors: DemoActorDirectory;
-	demoFixtures: Readonly<{
+	demoActors?: DemoActorDirectory;
+	demoFixtures?: Readonly<{
 		transactionId: string;
 		disputeId: string;
 		caseId: string;
 	}>;
 	conversations: ConversationService;
 	attachments: AttachmentStore;
+	/** Control-plane HITL store; when set, approval decisions resolve here first. */
+	workflows?: WorkflowService;
 	demoAttachmentUpload?: {
 		upload(input: {
 			attachmentId: string;
@@ -263,12 +287,73 @@ export function registerRoutes(
 		if (!disputeRuntime) throw new AppError(errorCodes.DEPENDENCY_UNAVAILABLE);
 		const token = serviceTokenFromHeader(request);
 		if (!token) throw new AppError(errorCodes.CREDENTIALS_MISSING);
-		const session = await disputeRuntime.auth.create(token);
+		const body = (request.body ?? {}) as { locale?: unknown };
+		const locale =
+			typeof body.locale === "string" && supportedLocales.includes(body.locale as (typeof supportedLocales)[number])
+				? (body.locale as (typeof supportedLocales)[number])
+				: "es-PE";
+		let session: SessionContext;
+		try {
+			session = await disputeRuntime.auth.create(token, locale);
+		} catch (cause) {
+			const message = cause instanceof Error ? cause.message : "";
+			if (
+				message.startsWith("firebase_") ||
+				message.includes("demo_sessions_do_not_accept_identity_tokens")
+			) {
+				throw new AppError(errorCodes.CREDENTIALS_INVALID_OR_EXPIRED);
+			}
+			throw cause;
+		}
 		reply.header(
 			"Set-Cookie",
-			sessionSetCookieHeader(runtimeEnv.SESSION_COOKIE_NAME, session.sessionId),
+			sessionSetCookieHeader(
+				runtimeEnv.SESSION_COOKIE_NAME,
+				session.sessionId,
+				{ crossOrigin: runtimeEnv.APP_ENV !== "dev" },
+			),
 		);
 		return reply.code(201).send({ status: "created" });
+	});
+
+	app.patch("/v1/me/preferences", async (request) => {
+		const session = await requireConversationSession(
+			request,
+			conversationRuntime,
+			runtimeEnv,
+		);
+		const body = request.body as { locale?: unknown };
+		if (
+			typeof body?.locale !== "string" ||
+			!supportedLocales.includes(body.locale as (typeof supportedLocales)[number])
+		) {
+			throw new AppError(errorCodes.SCHEMA_VALIDATION_FAILED);
+		}
+		const updated = await disputeRuntime?.auth.updateLocale(
+			session.sessionId,
+			body.locale as (typeof supportedLocales)[number],
+		);
+		if (!updated) throw new AppError(errorCodes.CREDENTIALS_INVALID_OR_EXPIRED);
+		return { locale: updated.preferredLocale };
+	});
+
+	app.delete("/v1/sessions/current", async (request, reply) => {
+		const session = await requireConversationSession(
+			request,
+			conversationRuntime,
+			runtimeEnv,
+		);
+		await conversationRuntime?.sessions.revoke(
+			session.sessionId,
+			"user_logout",
+		);
+		reply.header(
+			"Set-Cookie",
+			clearSessionCookieHeader(runtimeEnv.SESSION_COOKIE_NAME, {
+				crossOrigin: runtimeEnv.APP_ENV !== "dev",
+			}),
+		);
+		return reply.code(204).send();
 	});
 
 	app.get("/v1/transactions/:transactionId", async (request) => {
@@ -332,9 +417,56 @@ export function registerRoutes(
 	});
 
 	app.post("/v1/approvals/:approvalId/decisions", async (request) => {
-		const session = await requireSession(request, disputeRuntime, runtimeEnv);
 		const params = request.params as { approvalId: string };
 		const body = approvalDecisionSchema.parse(request.body);
+
+		// Prefer conversation session (demo chat / control plane); fall back to dispute auth.
+		const session = conversationRuntime
+			? await requireConversationSession(
+					request,
+					conversationRuntime,
+					runtimeEnv,
+				)
+			: await requireSession(request, disputeRuntime, runtimeEnv);
+
+		if (conversationRuntime?.workflows) {
+			const decided = await conversationRuntime.workflows.operatorDecide({
+				approvalId: params.approvalId,
+				decision: body.decision,
+				operator: session,
+			});
+			if (decided.status === "forbidden") {
+				throw new AppError(errorCodes.INSUFFICIENT_SCOPE);
+			}
+			if (decided.status === "invalid") {
+				throw new AppError(errorCodes.RESOURCE_STATE_CONFLICT);
+			}
+			if (decided.status === "not_found") {
+				throw new AppError(errorCodes.RESOURCE_STATE_CONFLICT);
+			}
+			if (decided.status === "ok") {
+				const hitl = await conversationRuntime.conversations.completeHitl({
+					session,
+					threadId: decided.threadId,
+					approvalId: params.approvalId,
+					decision: body.decision,
+				});
+				return {
+					case: {
+						caseId: `hitl:${decided.threadId}`,
+						threadId: hitl.threadId,
+						status: body.decision === "approved" ? "escalated" : "denied",
+						approvalId: params.approvalId,
+						source: "control_plane",
+						traceStatus: hitl.status,
+					},
+					// Approval changes the workflow only. A banking action requires a
+					// separately implemented, policy-approved execution integration.
+					action: null,
+				};
+			}
+		}
+
 		return sendDisputeResult(
 			await requireDisputeRuntime(disputeRuntime).support.decideEscalation(
 				session,
@@ -347,7 +479,7 @@ export function registerRoutes(
 	app.get("/v1/demo/actors", async () => {
 		if (!runtimeEnv.DEMO_AUTH_ENABLED || !conversationRuntime)
 			throw new AppError(errorCodes.DEPENDENCY_UNAVAILABLE);
-		return conversationRuntime.demoActors.list();
+		return conversationRuntime.demoActors?.list();
 	});
 
 	app.get("/v1/demo/fixtures", async () => {
@@ -362,7 +494,7 @@ export function registerRoutes(
 		const body = request.body as { actorId?: unknown };
 		if (typeof body?.actorId !== "string")
 			throw new AppError(errorCodes.SCHEMA_VALIDATION_FAILED);
-		const actor = await conversationRuntime.demoActors.resolve(body.actorId);
+		const actor = await conversationRuntime.demoActors?.resolve(body.actorId);
 		if (!actor) throw new AppError(errorCodes.CREDENTIALS_INVALID_OR_EXPIRED);
 		const session = await conversationRuntime.sessions.create({
 			...actor,
@@ -370,7 +502,11 @@ export function registerRoutes(
 		});
 		reply.header(
 			"Set-Cookie",
-			sessionSetCookieHeader(runtimeEnv.SESSION_COOKIE_NAME, session.sessionId),
+			sessionSetCookieHeader(
+				runtimeEnv.SESSION_COOKIE_NAME,
+				session.sessionId,
+				{ crossOrigin: runtimeEnv.APP_ENV !== "dev" },
+			),
 		);
 		return reply
 			.code(201)
@@ -389,6 +525,7 @@ export function registerRoutes(
 			roles: session.roles,
 			capabilities: session.capabilities,
 			sessionVersion: session.sessionVersion,
+			locale: session.preferredLocale,
 		};
 	});
 
@@ -655,13 +792,21 @@ export function registerRoutes(
 					revision: snapshot.revision,
 					payload: snapshot,
 				});
-			} catch {
+			} catch (error) {
+				const reason =
+					error instanceof Error ? error.message : "conversation_send_failed";
+				const code =
+					reason === "conversation_pending_approval"
+						? "SVC-CORE-4005"
+						: reason === "conversation_busy"
+							? "SVC-CORE-4004"
+							: "SVC-CORE-4003";
 				send({
 					type: "problem",
 					threadId: parsed.data.threadId ?? null,
 					traceId: request.id,
 					revision: null,
-					payload: { code: "SVC-CORE-4003" },
+					payload: { code, reason },
 				});
 			}
 		});

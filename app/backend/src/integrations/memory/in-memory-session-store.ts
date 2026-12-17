@@ -32,6 +32,7 @@ export class InMemorySessionStore implements SessionStore {
 			lastSeenAt: now.toISOString(),
 			expiresAt: new Date(now.getTime() + this.ttlSeconds * 1000).toISOString(),
 			revokedAt: null,
+			preferredLocale: input.preferredLocale ?? "es-PE",
 		};
 		this.records.set(value.sessionId, value);
 		return structuredClone(value);
@@ -56,5 +57,16 @@ export class InMemorySessionStore implements SessionStore {
 				...current,
 				revokedAt: this.now().toISOString(),
 			});
+	}
+
+	async updateLocale(sessionId: string, preferredLocale: SessionContext["preferredLocale"]): Promise<SessionContext | null> {
+		const current = this.records.get(sessionId);
+		if (!current || current.revokedAt !== null) return null;
+		const updated: SessionContext = {
+			...current,
+			...(preferredLocale === undefined ? {} : { preferredLocale }),
+		};
+		this.records.set(sessionId, updated);
+		return structuredClone(updated);
 	}
 }

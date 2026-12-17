@@ -5,24 +5,42 @@
 import { Firestore } from "@google-cloud/firestore";
 import { Storage } from "@google-cloud/storage";
 import type { Env } from "../config/env.js";
+import type { ConversationEventPublisher } from "../services/ports/conversation.js";
 import type { CustomerIdentityResolver } from "../services/ports/customer-identity.js";
 import type { UserProfileStore } from "../services/ports/user-profile.js";
+import type {
+	ApprovalStore,
+	ClarificationStore,
+	WorkflowStore,
+} from "../services/ports/workflows.js";
 import { CachingConversationStore } from "./cache/caching-conversation-store.js";
 import { CachingCustomerIdentityResolver } from "./cache/caching-customer-identity-resolver.js";
+import { FirestoreApprovalStore } from "./firestore/firestore-approval-store.js";
+import { FirestoreClarificationStore } from "./firestore/firestore-clarification-store.js";
+import { FirestoreConversationEventPublisher } from "./firestore/firestore-conversation-event-publisher.js";
 import { FirestoreConversationStore } from "./firestore/firestore-conversation-store.js";
 import { FirestoreUserProfileStore } from "./firestore/firestore-user-profile-store.js";
+import { FirestoreWorkflowStore } from "./firestore/firestore-workflow-store.js";
 import { GcsAttachmentStore } from "./gcs/gcs-attachment-store.js";
 import { FirestoreCustomerIdentityResolver } from "./identity/firestore-customer-identity-resolver.js";
+
+export type HitlDataStores = Readonly<{
+	workflows: WorkflowStore;
+	approvals: ApprovalStore;
+	clarifications: ClarificationStore;
+}>;
 
 export type ProductiveDataStores = Readonly<{
 	conversationStore: CachingConversationStore;
 	attachmentStore: GcsAttachmentStore;
 	userProfileStore: UserProfileStore;
 	customerIdentity: CustomerIdentityResolver;
+	hitl: HitlDataStores;
+	eventPublisher: ConversationEventPublisher;
 }>;
 
 /**
- * Builds Firestore conversation/user/identity + GCS attachment stores.
+ * Builds Firestore conversation/user/identity/HITL + GCS attachment stores.
  * Requires FIRESTORE_ENABLED, GCS_ENABLED and GCS_UPLOAD_BUCKET.
  */
 export function createProductiveDataStores(
@@ -68,5 +86,11 @@ export function createProductiveDataStores(
 		customerIdentity: new CachingCustomerIdentityResolver(
 			new FirestoreCustomerIdentityResolver(firestore),
 		),
+		hitl: {
+			workflows: new FirestoreWorkflowStore(firestore),
+			approvals: new FirestoreApprovalStore(firestore),
+			clarifications: new FirestoreClarificationStore(firestore),
+		},
+		eventPublisher: new FirestoreConversationEventPublisher(firestore),
 	};
 }

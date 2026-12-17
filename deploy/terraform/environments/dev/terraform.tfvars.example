@@ -34,7 +34,7 @@ backend_environment = {
   GOOGLE_CLOUD_PROJECT        = "factored-hackathon"
   GOOGLE_CLOUD_LOCATION       = "us-central1"
   BIGQUERY_DATASET            = "hackathon"
-  STRUCTURED_CATALOG_PATH     = "config/structured-catalog.example.json"
+  STRUCTURED_CATALOG_PATH     = "config/structured-catalog.json"
   BASELINE_QUERY_CATALOG_PATH = "config/structured-catalog.example.json"
 }
 

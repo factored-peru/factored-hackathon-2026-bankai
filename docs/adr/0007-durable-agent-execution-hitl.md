@@ -12,8 +12,9 @@ requerir una transición explícita de un operador autorizado.
 ## Decision
 
 LangGraph.js pausa el workflow antes del efecto y guarda checkpoint, caso y
-propuesta en Firestore. En el MVP de disputas, el único efecto simulado es
-registrar un escalamiento con receipt `effect=none`; no se presenta ni modifica
+propuesta en Firestore. En el MVP de disputas no hay efecto financiero: la
+aprobación sólo actualiza el workflow y deja trazabilidad; cualquier ejecución
+real requiere una integración separada y aprobada. No se presenta ni modifica
 una disputa bancaria.
 
 **Cuándo se dispara HITL:** la capability cerrada `escalation.request` de la

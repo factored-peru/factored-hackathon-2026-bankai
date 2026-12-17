@@ -68,14 +68,15 @@ function describeProduct(product: ListedProduct): string {
 	const detail = [product.type, product.currency]
 		.filter((part) => part.length > 0)
 		.join(", ");
-	return detail.length > 0
-		? `${product.productId} (${detail})`
-		: product.productId;
+	const suffix = product.productId.slice(-4);
+	const label =
+		suffix.length > 0 ? `Producto terminado en ${suffix}` : "Producto";
+	return detail.length > 0 ? `${label} (${detail})` : label;
 }
 
 /**
  * Names what is missing instead of a generic prompt, and lists the customer's
- * own products when the product is missing so they can answer with a code.
+ * own products without exposing the operational product identifier in prose.
  * Returns null when the missing parameters are not ones it knows how to ask for.
  */
 export function buildMissingParametersQuestion(input: {
@@ -86,17 +87,21 @@ export function buildMissingParametersQuestion(input: {
 	const needsProduct = input.missing.includes("product_id");
 	const needsPeriod =
 		input.missing.includes("from_date") || input.missing.includes("to_date");
-	if (needsProduct) asks.push("el producto (su código)");
-	if (needsPeriod) asks.push("el periodo (fecha desde y fecha hasta)");
+	if (needsProduct) asks.push("el producto que deseas revisar");
+	if (needsPeriod) asks.push("el período que deseas consultar");
 	if (asks.length === 0) return null;
 
-	let question = `Para consultarlo necesito ${asks.join(" y ")}.`;
+	let question = `Para continuar, selecciona ${asks.join(" y ")}.`;
 	if (needsProduct && input.products.length > 0) {
 		const listed = input.products
 			.slice(0, maxProductsListed)
 			.map((product) => `• ${describeProduct(product)}`)
 			.join("\n");
-		question += `\nTus productos:\n${listed}`;
+		question += `\nProductos disponibles:\n${listed}`;
+	}
+	if (needsPeriod) {
+		question +=
+			"\nPuedes indicar un rango, por ejemplo: del 1 al 30 de septiembre de 2026.";
 	}
 	return question;
 }

@@ -66,7 +66,8 @@ function classifyHttpError(error: Error): ErrorCodeDefinition | undefined {
 	if (
 		httpError.statusCode === 400 &&
 		(httpError.code === "FST_ERR_CTP_INVALID_JSON_BODY" ||
-			httpError.message.includes("JSON"))
+			httpError.code === "FST_ERR_CTP_EMPTY_JSON_BODY" ||
+			httpError.message.toLowerCase().includes("json"))
 	) {
 		return errorCodes.MALFORMED_REQUEST_BODY;
 	}

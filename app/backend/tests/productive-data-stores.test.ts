@@ -48,5 +48,9 @@ describe("createProductiveDataStores", () => {
 		expect(stores?.attachmentStore).toBeDefined();
 		expect(stores?.userProfileStore).toBeDefined();
 		expect(stores?.customerIdentity).toBeDefined();
+		expect(stores?.hitl.approvals).toBeDefined();
+		expect(stores?.hitl.workflows).toBeDefined();
+		expect(stores?.hitl.clarifications).toBeDefined();
+		expect(stores?.eventPublisher).toBeDefined();
 	});
 });

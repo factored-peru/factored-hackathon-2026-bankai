@@ -115,6 +115,10 @@
 				"operationId": "createDisputeSession",
 				"tags": ["disputes"],
 				"summary": "Verify an identity token and set an opaque session cookie",
+				"requestBody": {
+					"required": false,
+					"content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionPreferences" } } }
+				},
 				"responses": {
 					"201": {
 						"description": "Session created",
@@ -147,6 +151,31 @@
 						}
 					}
 				}
+			}
+		},
+		"/v1/sessions/current": {
+			"delete": {
+				"operationId": "revokeCurrentSession",
+				"tags": ["sessions"],
+				"summary": "Revoke the current opaque session and expire its cookie",
+				"responses": {
+					"204": { "description": "Session revoked" },
+					"401": {
+						"description": "Session missing or expired",
+						"content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+					}
+				},
+				"security": [{ "sessionCookie": [] }]
+			}
+		},
+		"/v1/me/preferences": {
+			"patch": {
+				"operationId": "updateSessionPreferences",
+				"tags": ["sessions"],
+				"summary": "Update the authenticated session language preference",
+				"requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionPreferences" } } } },
+				"responses": { "200": { "description": "Preference updated" }, "400": { "description": "Invalid locale", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }, "401": { "description": "Session missing", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } } },
+				"security": [{ "sessionCookie": [] }]
 			}
 		},
 		"/v1/transactions/{transactionId}": {
@@ -419,7 +448,8 @@
 			"post": {
 				"operationId": "decideMockEscalation",
 				"tags": ["disputes"],
-				"summary": "Approve or reject a mock escalation as an operator",
+				"summary": "Approve or reject a mock escalation (control-plane HITL first, then dispute mock)",
+				"description": "Resolves chat HITL approvals from the control-plane WorkflowService when the id was emitted on hitl.created / backoffice.alert. If not found, falls back to the dispute-case mock store. Requires an operator session with dispute.escalation.decide (demo-backoffice-1).",
 				"parameters": [
 					{
 						"name": "approvalId",
@@ -1463,6 +1493,7 @@
 					"roles",
 					"capabilities",
 					"sessionVersion"
+					,"locale"
 				],
 				"properties": {
 					"userId": {
@@ -1485,6 +1516,9 @@
 					},
 					"sessionVersion": {
 						"type": "integer"
+					},
+					"locale": {
+						"enum": ["es-PE", "pt-BR"]
 					}
 				},
 				"additionalProperties": false
@@ -1652,6 +1686,11 @@
 						"const": "created"
 					}
 				},
+				"additionalProperties": false
+			},
+			"SessionPreferences": {
+				"type": "object",
+				"properties": { "locale": { "enum": ["es-PE", "pt-BR"] } },
 				"additionalProperties": false
 			},
 			"TransactionEvidence": {

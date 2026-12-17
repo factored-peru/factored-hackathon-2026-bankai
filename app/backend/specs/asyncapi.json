@@ -32,8 +32,8 @@
 			"sessionCookie": {
 				"type": "httpApiKey",
 				"in": "cookie",
-				"name": "bankai-demo-session",
-				"description": "Created locally by POST /v1/demo/sessions; the browser sends it during the WebSocket handshake."
+				"name": "bankai-session",
+				"description": "Opaque session created after Firebase ID-token verification; the browser sends it during the WebSocket handshake."
 			}
 		},
 		"schemas": {

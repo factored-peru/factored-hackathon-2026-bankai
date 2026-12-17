@@ -1,3 +1,6 @@
+export const supportedLocales = ["es-PE", "pt-BR"] as const;
+export type SupportedLocale = (typeof supportedLocales)[number];
+
 export type SessionContext = {
 	sessionId: string;
 	userId: string;
@@ -10,6 +13,7 @@ export type SessionContext = {
 	lastSeenAt: string;
 	expiresAt: string;
 	revokedAt: string | null;
+	preferredLocale?: SupportedLocale;
 };
 
 export type CreateSessionInput = {
@@ -18,6 +22,7 @@ export type CreateSessionInput = {
 	scopes: string[];
 	roles: string[];
 	capabilities: string[];
+	preferredLocale?: SupportedLocale;
 };
 
 export interface SessionStore {
@@ -25,6 +30,10 @@ export interface SessionStore {
 	create(input: CreateSessionInput): Promise<SessionContext>;
 	rotate(sessionId: string): Promise<SessionContext>;
 	revoke(sessionId: string, reason: string): Promise<void>;
+	updateLocale?(
+		sessionId: string,
+		preferredLocale: SupportedLocale,
+	): Promise<SessionContext | null>;
 }
 
 export type MintHandleInput = {

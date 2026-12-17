@@ -11,10 +11,13 @@ Support sin integrar banca real durante el MVP.
 
 ## Decision
 
-Firebase Auth proporciona usuarios de prueba y custom claims para roles
-`client` y `operator`. El frontend entrega un ID token al backend; Firebase
-Admin lo verifica server-side. SessionManager deriva tenant, sujeto, rol y
-capabilities y emite una sesión opaca con protección CSRF.
+Firebase Auth verifica la identidad; Firestore `user_profiles` es la fuente
+durable de tenant, rol y capabilities. El frontend entrega un ID token al
+backend; Firebase Admin lo verifica server-side. Fuera de desarrollo,
+`AUTH_DEFAULT_TENANT_ID` fija el tenant y una cuenta sin perfil activo falla
+cerrada. Los claims no autorizan ni seleccionan tenant en la ruta productiva.
+SessionManager emite una sesión opaca con protección CSRF y conserva el idioma
+elegido (`es-PE` o `pt-BR`).
 
 El backend falla cerrado ante token inválido, expirado, emisor/audience
 incorrecto o rol insuficiente. Ninguna tool, consulta BigQuery o operación de

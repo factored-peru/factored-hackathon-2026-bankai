@@ -34,6 +34,11 @@ import type {
 import type { ConversationRunner } from "../../services/ports/conversation.js";
 import type { AuditSink } from "../../services/ports/observability.js";
 import type { IdempotencyStore } from "../../services/ports/tools.js";
+import type {
+	ApprovalStore,
+	ClarificationStore,
+	WorkflowStore,
+} from "../../services/ports/workflows.js";
 import { GenerationPrivacyService } from "../../services/privacy/generation-privacy-service.js";
 import { PromptPrivacyService } from "../../services/privacy/prompt-privacy-service.js";
 import { RetrievalService } from "../../services/retrieval/retrieval-service.js";
@@ -93,21 +98,29 @@ export type ControlPlaneRunnerDeps = Readonly<{
 	routeFromSignal?: boolean;
 	/** Where a thread keeps the query it waits to finish; per process when unset. */
 	pendingClarifications?: PendingClarificationStore;
+	/** Durable HITL stores when FIRESTORE_ENABLED; otherwise process-local Maps. */
+	workflowStore?: WorkflowStore;
+	approvalStore?: ApprovalStore;
+	clarificationStore?: ClarificationStore;
 }>;
 
 export function createControlPlaneConversationRuntime(
 	deps: ControlPlaneRunnerDeps,
-): { service: AgentControlService; runner: ConversationRunner } {
+): {
+	service: AgentControlService;
+	runner: ConversationRunner;
+	workflows: WorkflowService;
+} {
 	const privacyProvider = new RegexContentPrivacyProvider();
 	const promptPrivacy = new PromptPrivacyService(privacyProvider);
 	const generationPrivacy = new GenerationPrivacyService(privacyProvider);
 	const workflows = new WorkflowService(
-		new InMemoryWorkflowStore(),
-		new InMemoryApprovalStore(),
+		deps.workflowStore ?? new InMemoryWorkflowStore(),
+		deps.approvalStore ?? new InMemoryApprovalStore(),
 		{ next: () => `cp-${randomUUID()}` },
 		{ now: deps.now ?? (() => new Date()) },
 		300,
-		new InMemoryClarificationStore(),
+		deps.clarificationStore ?? new InMemoryClarificationStore(),
 	);
 	const policy = deps.policy ?? new DisputePolicyEngine();
 	const tools = new ToolExecutionService(
@@ -186,6 +199,7 @@ export function createControlPlaneConversationRuntime(
 
 	return {
 		service,
+		workflows,
 		runner: createControlPlaneConversationRunner(
 			service,
 			deps.pendingClarifications,

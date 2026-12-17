@@ -34,6 +34,22 @@ resource "google_firestore_index" "conversation_snapshots_list" {
   }
 }
 
+resource "google_firestore_index" "conversation_realtime_events_fanout" {
+  project    = var.project_id
+  database   = google_firestore_database.app.name
+  collection = "conversation_realtime_events"
+
+  fields {
+    field_path = "tenantId"
+    order      = "ASCENDING"
+  }
+
+  fields {
+    field_path = "createdAt"
+    order      = "ASCENDING"
+  }
+}
+
 resource "google_storage_bucket" "uploads" {
   name                        = var.upload_bucket_name
   location                    = var.region

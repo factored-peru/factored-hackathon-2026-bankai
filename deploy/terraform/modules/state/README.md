@@ -3,7 +3,8 @@
 Aprovisiona el estado durable/efímero mínimo para sesiones, usuarios e
 interactividad (ADR 0017 / 0005):
 
-- Firestore Native `(default)` + índice compuesto de `conversation_snapshots`
+- Firestore Native `(default)` + índices compuestos de `conversation_snapshots`
+  y `conversation_realtime_events` (fan-out multi-instancia)
 - Memorystore Redis 7 (RESP, compatible con `node-redis` / Valkey client path)
 - Serverless VPC Access connector (Cloud Run → Memorystore en red `default`)
 - Bucket GCS privado para adjuntos de conversación

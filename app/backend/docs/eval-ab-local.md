@@ -38,7 +38,7 @@ ATM / PIX / veredicto fraude (C6–C8) → negativas (HITL/deny/guardrail), no c
 sesión -> normalización/privacidad -> Model Armor -> JEV primario
   llm -> policy -> respuesta
   database -> catálogo Structured -> JEV Structured -> policy -> Structured RAG
-  relations -> catálogo KG -> JEV KG -> policy -> KG-RAG
+  relationships -> catálogo KG -> JEV KG -> policy -> KG-RAG
   ood -> respuesta segura
 ```
 
@@ -147,3 +147,22 @@ Artefactos locales (gitignored): `.local/eval-ab/<runId>/summary.json`.
 ## Relación con P0-48 / P0-50
 
 P0-48 = gate de contrato 48+5. P0-50 = este A/B local (file sink; BQ diferido).
+
+## Exportación del corpus para revisión
+
+El corpus A/B es sintético y vive canónicamente en
+`tests/fixtures/ab-evaluation-scenarios.ts`. Para revisarlo fuera del código,
+desde `app/backend/` ejecuta:
+
+```bash
+bun run eval:export-prompts
+```
+
+Esto actualiza `docs/ab-evaluation-prompts.xlsx` con una hoja `Prompts` (los
+128 textos y sus expectativas del control plane) y una hoja `Resumen` (totales
+por idioma, fase, ruta y modo). La exportación es local: no ejecuta baseline,
+control plane, Vertex, JEV, BigQuery ni telemetría. Para una ruta alternativa:
+
+```bash
+bun run eval:export-prompts -- --out /ruta/ab-evaluation-prompts.xlsx
+```

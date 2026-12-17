@@ -9,9 +9,9 @@ variables de entorno. Los perfiles soportados son `dev`, `staging` y `prod`.
 ## Catálogo de Structured RAG
 
 `structured-catalog.example.json` muestra el formato del catálogo cerrado de
-`QueryPlan` (ADR 0009 y 0011). El catálogo real es un JSON versionado con la
-misma forma; las entradas del ejemplo solo ilustran el formato y no son una
-decisión de negocio.
+`QueryPlan` (ADR 0009 y 0011). El catálogo de staging es
+`structured-catalog.json` (productos, transacciones, perfil no-PII, quejas e
+interacciones); las entradas del ejemplo solo ilustran el formato mínimo.
 
 - El SQL usa los marcadores `{project}` y `{dataset}`, que el cargador resuelve
   desde configuración, así que el mismo archivo sirve para cada entorno.

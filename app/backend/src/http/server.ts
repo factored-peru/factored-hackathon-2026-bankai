@@ -16,6 +16,7 @@ import { CachingSessionStore } from "../integrations/cache/caching-session-store
 import { type Cache, LocalCache } from "../integrations/cache.js";
 import { type Database, LocalDatabase } from "../integrations/database.js";
 import { createControlPlaneConversationRuntime } from "../integrations/evaluation/create-control-plane-conversation-runtime.js";
+import { createIdentityVerifier } from "../integrations/identity/create-identity-verifier.js";
 import { UserProfileBackedActorDirectory } from "../integrations/identity/user-profile-backed-actor-directory.js";
 import {
 	createKnowledgeGraphRuntime,
@@ -40,7 +41,6 @@ import {
 	type ProductiveDataStores,
 } from "../integrations/productive-data-stores.js";
 import { createGuardrailProvider } from "../integrations/providers/guardrail-provider-factory.js";
-import { HeuristicHitlDecisionSignalProvider } from "../integrations/providers/heuristic-hitl-decision-signal-provider.js";
 import { createKnowledgeGraphSelector } from "../integrations/providers/knowledge-graph-selector-runtime.js";
 import { SafeInformationalModelProvider } from "../integrations/providers/safe-informational-model-provider.js";
 import { createStructuredSelector } from "../integrations/providers/structured-selector-runtime.js";
@@ -122,14 +122,21 @@ export async function buildServer(options: BuildServerOptions = {}) {
 	let knowledgeGraphJev:
 		| Awaited<ReturnType<typeof createKnowledgeGraphSelector>>
 		| undefined;
+	let knowledgeGraphSelectorError: string | undefined;
 	if (
 		knowledgeGraphRuntime !== null &&
 		runtimeEnv.JEV_ENABLED &&
 		runtimeEnv.VERTEX_AI_ENABLED
 	) {
-		knowledgeGraphJev = await createKnowledgeGraphSelector(runtimeEnv).catch(
-			() => undefined,
-		);
+		try {
+			knowledgeGraphJev = await createKnowledgeGraphSelector(runtimeEnv);
+		} catch (error) {
+			knowledgeGraphSelectorError =
+				error instanceof Error
+					? error.message
+					: "knowledge_graph_selector_failed";
+			knowledgeGraphJev = undefined;
+		}
 	}
 	const ragRetrievalRuntime =
 		knowledgeGraphRuntime === null
@@ -165,6 +172,26 @@ export async function buildServer(options: BuildServerOptions = {}) {
 			level: runtimeEnv.LOG_LEVEL,
 		},
 	});
+	if (
+		knowledgeGraphRuntime !== null &&
+		runtimeEnv.JEV_ENABLED &&
+		runtimeEnv.VERTEX_AI_ENABLED
+	) {
+		if (knowledgeGraphJev !== undefined) {
+			app.log.info(
+				{ event: "knowledge_graph_selector_ready" },
+				"knowledge graph selector ready",
+			);
+		} else {
+			app.log.warn(
+				{
+					event: "knowledge_graph_selector_unavailable",
+					reason: knowledgeGraphSelectorError ?? "unknown",
+				},
+				"knowledge graph selector failed closed; KG route will deny",
+			);
+		}
+	}
 	app.decorate("knowledgeGraphRuntime", knowledgeGraphRuntime);
 	app.decorate("ragRetrievalRuntime", ragRetrievalRuntime);
 	app.decorate("kgAdminService", kgAdminService);
@@ -238,7 +265,7 @@ export async function buildServer(options: BuildServerOptions = {}) {
 	}
 
 	registerErrorHandler(app);
-	const demoRuntime = runtimeEnv.DEMO_AUTH_ENABLED
+	const runtime = runtimeEnv.DEMO_AUTH_ENABLED
 		? await createDemoRuntime(runtimeEnv, {
 				...(liveBaselineObserver === null
 					? {}
@@ -254,10 +281,22 @@ export async function buildServer(options: BuildServerOptions = {}) {
 				ragRetrievalRuntime,
 				productive: productiveDataStores,
 			})
-		: undefined;
+		: await createProductiveRuntime(runtimeEnv, {
+			...(integrations.session ? { sessionRuntime: integrations.session } : {}),
+			llmCache:
+				integrations.session?.llmCache ??
+				integrations.llmCacheRuntime?.llmCache ??
+				new NoopLlmEphemeralCache(),
+			knowledgeGraphRuntime,
+			ragRetrievalRuntime,
+			productive: productiveDataStores,
+			...(liveBaselineObserver === null
+				? {}
+				: { baselineObserver: liveBaselineObserver.observer }),
+		});
 	const conversationRuntime =
-		options.conversationRuntime ?? demoRuntime?.conversation;
-	const disputeRuntime = options.disputeRuntime ?? demoRuntime?.dispute;
+		options.conversationRuntime ?? runtime?.conversation;
+	const disputeRuntime = options.disputeRuntime ?? runtime?.dispute;
 	registerRoutes(
 		app,
 		runtimeEnv,
@@ -275,6 +314,81 @@ export async function buildServer(options: BuildServerOptions = {}) {
 	return app;
 }
 
+/**
+ * Product composition deliberately has no actor aliases, fixtures or in-memory
+ * dispute data. Each dependency is required by env validation before serving
+ * authenticated chat traffic.
+ */
+async function createProductiveRuntime(
+	runtimeEnv: Env,
+	options: {
+		sessionRuntime?: SessionRuntime;
+		llmCache: LlmEphemeralCache;
+		knowledgeGraphRuntime?: KnowledgeGraphRuntime | null;
+		ragRetrievalRuntime?: RagRetrievalRuntime | null;
+		productive: ProductiveDataStores | null;
+		baselineObserver?: BaselineRunObserver;
+	},
+): Promise<DemoRuntime | undefined> {
+	if (!runtimeEnv.CHAT_ENABLED) return undefined;
+	if (!options.sessionRuntime || !options.productive) {
+		throw new Error("productive_chat_dependencies_unavailable");
+	}
+	const sessions = new CachingSessionStore(options.sessionRuntime.sessionStore);
+	const controlPlane =
+		runtimeEnv.CHAT_PIPELINE === "control_plane"
+			? createControlPlaneConversationRuntime({
+				sessions,
+				signal: new TypeSafePrimaryDecisionSignalProvider({
+					baseUrl: runtimeEnv.JEV_BASE_URL,
+					apiKey: runtimeEnv.JEV_API_KEY,
+					model: runtimeEnv.JEV_MODEL,
+					timeoutMs: runtimeEnv.JEV_TIMEOUT_MS,
+					relationships: options.knowledgeGraphRuntime != null,
+				}),
+				model: new VertexSupportModelProvider(
+					await createVertexChatGenerate(runtimeEnv),
+				),
+				guardrail: createGuardrailProvider(runtimeEnv),
+				ragRuntime: await withProductiveStructuredRag(runtimeEnv, {
+					base: options.ragRetrievalRuntime ?? null,
+					customerIdentity: options.productive.customerIdentity,
+				}),
+				pendingClarifications: options.sessionRuntime.pendingClarifications,
+				workflowStore: options.productive.hitl.workflows,
+				approvalStore: options.productive.hitl.approvals,
+				clarificationStore: options.productive.hitl.clarifications,
+			})
+			: null;
+	if (controlPlane === null) {
+		throw new Error("productive_chat_requires_control_plane");
+	}
+	const conversation: ConversationHttpRuntime = {
+		sessions,
+		publisher: options.productive.eventPublisher,
+		attachments: options.productive.attachmentStore,
+		conversations: new ConversationService(
+			options.productive.conversationStore,
+			options.productive.attachmentStore,
+			options.productive.eventPublisher,
+			controlPlane.runner,
+		),
+		workflows: controlPlane.workflows,
+	};
+	return {
+		conversation,
+		dispute: {
+			auth: new SessionAuthService(
+				createIdentityVerifier(runtimeEnv, options.productive.userProfileStore),
+				sessions,
+			),
+			// Legacy evidence routes are not used by the product chat. Keep an empty
+			// adapter only until their public contract is removed in a versioned API.
+			support: new DisputeSupportService(new InMemoryDisputeSupportStore(), new InMemoryDisputeEventSink()),
+		},
+	};
+}
+
 async function createDemoRuntime(
 	runtimeEnv: Env,
 	options: {
@@ -289,7 +403,9 @@ async function createDemoRuntime(
 	const sessions = new CachingSessionStore(
 		options.sessionRuntime?.sessionStore ?? new InMemorySessionStore(),
 	);
-	const publisher = new InMemoryConversationEventPublisher();
+	const publisher =
+		options.productive?.eventPublisher ??
+		new InMemoryConversationEventPublisher();
 	const inMemoryAttachments = new InMemoryAttachmentStore();
 	const attachments =
 		options.productive?.attachmentStore ?? inMemoryAttachments;
@@ -317,6 +433,46 @@ async function createDemoRuntime(
 			options.productive.userProfileStore,
 		);
 	}
+	const controlPlane =
+		runtimeEnv.CHAT_PIPELINE === "control_plane"
+			? createControlPlaneConversationRuntime({
+					sessions,
+					signal: runtimeEnv.JEV_ENABLED
+						? new TypeSafePrimaryDecisionSignalProvider({
+								baseUrl: runtimeEnv.JEV_BASE_URL,
+								apiKey: runtimeEnv.JEV_API_KEY,
+								model: runtimeEnv.JEV_MODEL,
+								timeoutMs: runtimeEnv.JEV_TIMEOUT_MS,
+								// Offered only while the KG can answer: no dead-end route.
+								relationships: options.knowledgeGraphRuntime != null,
+							})
+						: { assess: async () => null },
+					model: runtimeEnv.VERTEX_AI_ENABLED
+						? new VertexSupportModelProvider(
+								await createVertexChatGenerate(runtimeEnv),
+							)
+						: new SafeInformationalModelProvider(),
+					guardrail: createGuardrailProvider(runtimeEnv),
+					ragRuntime: await withDemoStructuredRag(runtimeEnv, bqActors, {
+						base: options.ragRetrievalRuntime ?? null,
+						customerIdentity: options.productive?.customerIdentity ?? null,
+					}),
+					routeFromSignal: true,
+					...(options.sessionRuntime === undefined
+						? {}
+						: {
+								pendingClarifications:
+									options.sessionRuntime.pendingClarifications,
+							}),
+					...(options.productive?.hitl === undefined
+						? {}
+						: {
+								workflowStore: options.productive.hitl.workflows,
+								approvalStore: options.productive.hitl.approvals,
+								clarificationStore: options.productive.hitl.clarifications,
+							}),
+				})
+			: null;
 	const runner =
 		runtimeEnv.CHAT_PIPELINE === "baseline"
 			? await createBaselineRunner(runtimeEnv, bqActors, {
@@ -327,39 +483,7 @@ async function createDemoRuntime(
 						? {}
 						: { observer: options.baselineObserver }),
 				})
-			: runtimeEnv.CHAT_PIPELINE === "control_plane"
-				? createControlPlaneConversationRuntime({
-						sessions,
-						signal: runtimeEnv.JEV_ENABLED
-							? new TypeSafePrimaryDecisionSignalProvider({
-									baseUrl: runtimeEnv.JEV_BASE_URL,
-									apiKey: runtimeEnv.JEV_API_KEY,
-									model: runtimeEnv.JEV_MODEL,
-									timeoutMs: runtimeEnv.JEV_TIMEOUT_MS,
-									// Offered only while the KG can answer: no dead-end route.
-									relations: options.knowledgeGraphRuntime != null,
-									fallback: new HeuristicHitlDecisionSignalProvider(),
-								})
-							: new HeuristicHitlDecisionSignalProvider(),
-						model: runtimeEnv.VERTEX_AI_ENABLED
-							? new VertexSupportModelProvider(
-									await createVertexChatGenerate(runtimeEnv),
-								)
-							: new SafeInformationalModelProvider(),
-						guardrail: createGuardrailProvider(runtimeEnv),
-						ragRuntime: await withDemoStructuredRag(runtimeEnv, bqActors, {
-							base: options.ragRetrievalRuntime ?? null,
-							customerIdentity: options.productive?.customerIdentity ?? null,
-						}),
-						routeFromSignal: true,
-						...(options.sessionRuntime === undefined
-							? {}
-							: {
-									pendingClarifications:
-										options.sessionRuntime.pendingClarifications,
-								}),
-					}).runner
-				: deterministicConversationRunner;
+			: (controlPlane?.runner ?? deterministicConversationRunner);
 	const conversation: ConversationHttpRuntime = {
 		sessions,
 		publisher,
@@ -375,16 +499,16 @@ async function createDemoRuntime(
 			publisher,
 			runner,
 		),
+		...(controlPlane === null ? {} : { workflows: controlPlane.workflows }),
 	};
 	return {
 		conversation,
 		dispute: {
 			auth: new SessionAuthService(
-				{
-					async verify() {
-						throw new Error("demo_sessions_do_not_accept_identity_tokens");
-					},
-				},
+				createIdentityVerifier(
+					runtimeEnv,
+					options.productive?.userProfileStore ?? null,
+				),
 				sessions,
 			),
 			support: new DisputeSupportService(
@@ -412,7 +536,6 @@ async function withDemoStructuredRag(
 	if (
 		demoActors === null ||
 		!runtimeEnv.BIGQUERY_ENABLED ||
-		!runtimeEnv.JEV_ENABLED ||
 		!runtimeEnv.VERTEX_AI_ENABLED
 	) {
 		return options.base;
@@ -430,6 +553,28 @@ async function withDemoStructuredRag(
 				return demoActors.customerIdForActor(session.userId);
 			},
 		},
+	});
+	return withStructuredRag(options.base, {
+		catalog: structured.catalog,
+		rag: structured.rag,
+		selector,
+	});
+}
+
+async function withProductiveStructuredRag(
+	runtimeEnv: Env,
+	options: {
+		base: RagRetrievalRuntime | null;
+		customerIdentity: CustomerIdentityResolver;
+	},
+): Promise<RagRetrievalRuntime | null> {
+	if (!runtimeEnv.BIGQUERY_ENABLED || !runtimeEnv.VERTEX_AI_ENABLED) {
+		return options.base;
+	}
+	const selector = await createStructuredSelector(runtimeEnv);
+	const structured = await createStructuredRag(runtimeEnv, {
+		selector,
+		identity: options.customerIdentity,
 	});
 	return withStructuredRag(options.base, {
 		catalog: structured.catalog,

@@ -92,6 +92,7 @@ export class AgentResponseStage {
 				state: input.state,
 				authorizedResult: prepared.content,
 				traceId: input.request.traceId,
+				locale: input.session.preferredLocale ?? "es-PE",
 			});
 			const usage = modelUsageSchema.parse(invocation.usage);
 			budget.consume("inputTokens", usage.inputTokens);

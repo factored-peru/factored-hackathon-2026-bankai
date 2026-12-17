@@ -39,7 +39,7 @@ function setup(options: {
 	status?: number;
 	body?: unknown;
 	throws?: boolean;
-	relations?: boolean;
+	relationships?: boolean;
 }) {
 	const requests: Recorded[] = [];
 	let fallbackCalls = 0;
@@ -66,7 +66,7 @@ function setup(options: {
 		model: "jev-model",
 		timeoutMs: 1000,
 		fetch: fetchStub,
-		relations: options.relations ?? true,
+		relationships: options.relationships ?? true,
 		fallback,
 	});
 	return {
@@ -83,6 +83,22 @@ const choice = (name: string, confidence = 0.95) => ({
 });
 
 describe("request to the JEV", () => {
+	test("fails closed without a fallback when the JEV is unavailable", async () => {
+		const provider = new TypeSafePrimaryDecisionSignalProvider({
+			baseUrl: "https://jev.example.test/",
+			apiKey: "jev-secret-key",
+			model: "jev-model",
+			timeoutMs: 1000,
+			relationships: false,
+			fetch: (async () => {
+				throw new Error("network");
+			}) as unknown as typeof fetch,
+		});
+		expect(
+			await provider.assess({ prompt: "mis movimientos", state, traceId: "t" }),
+		).toBeNull();
+	});
+
 	test("asks one choice question with only the de-identified message", async () => {
 		const { requests, assess } = setup({ answer: choice("customer_data") });
 		await assess("mis movimientos");
@@ -96,24 +112,30 @@ describe("request to the JEV", () => {
 		expect(Object.keys(body.questions)).toEqual(["route"]);
 		expect(body.questions.route.type).toBe("choice");
 		expect(Object.keys(body.questions.route.criteria).sort()).toEqual([
-			"aggregate_relations",
 			"customer_data",
 			"general_support",
 			"human_request",
 			"out_of_domain",
+			"relationships",
 			"unclear",
 		]);
+		expect(body.questions.route.criteria.relationships).toContain(
+			"demoras de SLA",
+		);
+		expect(body.questions.route.criteria.relationships).toContain(
+			"señales agregadas de fraude",
+		);
 	});
 
-	test("does not offer the relations option while the KG is unavailable", async () => {
+	test("does not offer the relationships option while the KG is unavailable", async () => {
 		const { requests, assess } = setup({
 			answer: choice("customer_data"),
-			relations: false,
+			relationships: false,
 		});
 		await assess();
 		const body = JSON.parse(String(requests[0]?.init.body));
 		expect(Object.keys(body.questions.route.criteria)).not.toContain(
-			"aggregate_relations",
+			"relationships",
 		);
 	});
 });
@@ -131,9 +153,9 @@ describe("mapping to the decision signal", () => {
 		});
 	});
 
-	test("aggregate relations route to the KG branch", async () => {
+	test("relationships route to the KG branch", async () => {
 		const signal = await setup({
-			answer: choice("aggregate_relations"),
+			answer: choice("relationships"),
 		}).assess();
 		expect(signal).toMatchObject({ domain: "in_domain", routeHint: "rag" });
 	});
@@ -206,8 +228,12 @@ describe("fallback to the deterministic provider", () => {
 		["an answer that is not a choice", { answer: { other: 1 } }],
 		["an option it does not know", { answer: choice("invented") }],
 		[
-			"relations chosen while the KG is unavailable",
-			{ answer: choice("aggregate_relations"), relations: false },
+			"relationships chosen while the KG is unavailable",
+			{ answer: choice("relationships"), relationships: false },
+		],
+		[
+			"legacy aggregate_relations choice (renamed)",
+			{ answer: choice("aggregate_relations") },
 		],
 	];
 	for (const [name, options] of cases) {

@@ -16,6 +16,12 @@ import {
 export const pendingApprovalNotice =
 	"Tu solicitud quedó pendiente de revisión por un asesor.";
 
+export function pendingApprovalNoticeForLocale(locale: "es-PE" | "pt-BR" = "es-PE") {
+	return locale === "pt-BR"
+		? "Sua solicitação está pendente de análise por um assessor."
+		: pendingApprovalNotice;
+}
+
 export function createControlPlaneConversationRunner(
 	service: AgentControlService,
 	pendingClarifications: PendingClarificationStore = new InMemoryPendingClarificationStore(),
@@ -63,10 +69,11 @@ export function createControlPlaneConversationRunner(
 			};
 		}
 		if (result.status === "pending_approval") {
-			await input.onDelta(pendingApprovalNotice);
+			const notice = pendingApprovalNoticeForLocale(input.session.preferredLocale ?? "es-PE");
+			await input.onDelta(notice);
 			return {
 				status: "pending_approval",
-				response: pendingApprovalNotice,
+				response: notice,
 				decisionId: result.decisionId,
 				workflowId: result.workflowId,
 				approvalId: result.approvalId,
